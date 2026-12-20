@@ -1,0 +1,188 @@
+/* =========================================================================
+   Aurora — couche CSS de l'interface client Pterodactyl
+   Les couleurs de base viennent de la palette recompilée (tailwind.aurora.js) ;
+   cette couche ajoute fond, police, arrondis, verre dépoli, dégradés et détails.
+   Toutes les valeurs passent par les variables --au-* définies plus haut.
+   ========================================================================= */
+
+/* ---- Base ---------------------------------------------------------------- */
+html, body {
+    background-color: var(--au-bg) !important;
+    color: var(--au-text);
+    font-family: var(--au-font) !important;
+}
+
+body {
+    background-image:
+        radial-gradient(1200px 600px at 10% -10%, color-mix(in srgb, var(--au-accent) 22%, transparent), transparent 60%),
+        radial-gradient(900px 500px at 110% 10%, color-mix(in srgb, var(--au-accent-2) 16%, transparent), transparent 60%),
+        linear-gradient(color-mix(in srgb, var(--au-bg) 55%, transparent), color-mix(in srgb, var(--au-bg) 85%, transparent)),
+        var(--au-bg-image) !important;
+    background-size: auto, auto, cover, cover !important;
+    background-position: center !important;
+    background-attachment: fixed !important;
+    background-repeat: no-repeat !important;
+    min-height: 100vh;
+}
+
+#app, #app > div { background: transparent !important; }
+
+h1, h2, h3, h4, .font-header { font-family: var(--au-font) !important; letter-spacing: -0.01em; }
+
+::selection { background: var(--au-accent); color: #fff; }
+
+a { transition: color .15s ease; }
+
+/* ---- Barre de défilement ------------------------------------------------- */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--au-accent) 55%, transparent) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--au-accent) 45%, transparent);
+    border-radius: 999px; border: 2px solid transparent; background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: var(--au-accent); }
+
+/* ---- Barre de navigation ------------------------------------------------- */
+#NavigationBar, [class*="NavigationBar"], .bg-neutral-900.shadow-md {
+    background: color-mix(in srgb, var(--au-surface) calc(var(--au-glass-alpha) * 100%), transparent) !important;
+    backdrop-filter: blur(var(--au-blur)) saturate(140%);
+    -webkit-backdrop-filter: blur(var(--au-blur)) saturate(140%);
+    border-bottom: 1px solid color-mix(in srgb, var(--au-accent) 25%, transparent);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .25) !important;
+}
+
+/* Sous-navigation (onglets serveur) */
+[class*="SubNavigation"] {
+    background: color-mix(in srgb, var(--au-surface) calc(var(--au-glass-alpha) * 85%), transparent) !important;
+    backdrop-filter: blur(var(--au-blur));
+    -webkit-backdrop-filter: blur(var(--au-blur));
+}
+[class*="SubNavigation"] a.active,
+[class*="SubNavigation"] a:hover {
+    box-shadow: inset 0 -2px 0 var(--au-accent) !important;
+    color: var(--au-text) !important;
+}
+
+/* ---- Cartes / blocs ------------------------------------------------------ */
+[class*="ContentBox"],
+[class*="TitledGreyBox"],
+[class*="GreyRowBox"],
+[class*="ServerRow"],
+[class*="StatBlock"],
+[class*="ServerContentBlock"] > div > div[class*="bg-"],
+.bg-neutral-700, .bg-gray-700, .bg-gray-600 {
+    border-radius: var(--au-radius) !important;
+}
+
+[class*="ContentBox"],
+[class*="TitledGreyBox"],
+[class*="GreyRowBox"],
+[class*="ServerRow"],
+[class*="StatBlock"] {
+    background-color: color-mix(in srgb, var(--au-surface) calc(var(--au-glass-alpha) * 100%), transparent) !important;
+    backdrop-filter: blur(var(--au-blur));
+    -webkit-backdrop-filter: blur(var(--au-blur));
+    border: 1px solid color-mix(in srgb, var(--au-text) 7%, transparent) !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .18);
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+a[class*="GreyRowBox"]:hover,
+a[class*="ServerRow"]:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--au-accent) 60%, transparent) !important;
+    box-shadow: 0 14px 34px color-mix(in srgb, var(--au-accent) 22%, transparent);
+}
+
+/* Titre des blocs */
+[class*="TitledGreyBox"] > div:first-child {
+    border-bottom-color: color-mix(in srgb, var(--au-text) 8%, transparent) !important;
+}
+
+/* ---- Formulaires --------------------------------------------------------- */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select, textarea {
+    border-radius: calc(var(--au-radius) * .7) !important;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus, textarea:focus {
+    border-color: var(--au-accent) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--au-accent) 30%, transparent) !important;
+    outline: none !important;
+}
+input[type="checkbox"]:checked, input[type="radio"]:checked {
+    background-color: var(--au-accent) !important;
+    border-color: var(--au-accent) !important;
+}
+
+/* ---- Boutons ------------------------------------------------------------- */
+button, a[role="button"], [class*="Button"] {
+    border-radius: calc(var(--au-radius) * .7) !important;
+    transition: filter .15s ease, transform .15s ease, box-shadow .15s ease !important;
+}
+button.bg-primary-500, button.bg-blue-500, button.bg-blue-600, button.bg-primary-600,
+[class*="Button"][color="primary"], button[type="submit"]:not([class*="bg-red"]):not([class*="bg-gray"]):not([class*="bg-neutral"]) {
+    background-image: linear-gradient(135deg, var(--au-accent), var(--au-accent-2)) !important;
+    border-color: transparent !important;
+    color: #fff !important;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--au-accent) 35%, transparent);
+}
+button:not(:disabled):hover { filter: brightness(1.08); }
+button:not(:disabled):active { transform: translateY(1px); }
+
+/* ---- Écran de connexion -------------------------------------------------- */
+[class*="LoginFormContainer"] form > div,
+[class*="LoginFormContainer"] > div {
+    border-radius: calc(var(--au-radius) * 1.4) !important;
+}
+[class*="LoginFormContainer"] form > div {
+    background: color-mix(in srgb, var(--au-surface) calc(var(--au-glass-alpha) * 100%), transparent) !important;
+    backdrop-filter: blur(var(--au-blur));
+    -webkit-backdrop-filter: blur(var(--au-blur));
+    border: 1px solid color-mix(in srgb, var(--au-accent) 30%, transparent);
+    box-shadow: 0 25px 60px rgba(0, 0, 0, .4), 0 0 0 1px color-mix(in srgb, var(--au-text) 5%, transparent) inset !important;
+}
+[class*="LoginFormContainer"] h2 {
+    background: linear-gradient(90deg, var(--au-accent), var(--au-accent-2));
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent !important;
+    font-weight: 700 !important;
+}
+
+/* ---- Console ------------------------------------------------------------- */
+[class*="Console"] .xterm, .xterm-viewport, [class*="TerminalDiv"] {
+    border-radius: var(--au-radius) !important;
+}
+[class*="Console"] input[class*="CommandInput"], [class*="CommandInput"] {
+    border-radius: 0 0 var(--au-radius) var(--au-radius) !important;
+}
+
+/* ---- Indicateurs d'état -------------------------------------------------- */
+[class*="StatusIndicatorBox"]::before,
+[class*="status-bar"] {
+    border-radius: 999px !important;
+}
+
+/* ---- Modales ------------------------------------------------------------- */
+[class*="Modal"] [class*="ModalContainer"] > div,
+[role="dialog"] > div > div {
+    border-radius: calc(var(--au-radius) * 1.2) !important;
+}
+[class*="ModalMask"], [class*="Fade"][class*="fixed"] {
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+}
+
+/* ---- Barres de progression / graphes ------------------------------------- */
+[class*="ProgressBar"] > div, .bg-primary-500.h-full {
+    background-image: linear-gradient(90deg, var(--au-accent), var(--au-accent-2)) !important;
+}
+
+/* ---- Badges / alertes ---------------------------------------------------- */
+[class*="Pill"], [class*="Label"] { border-radius: 999px !important; }
+[class*="FlashMessage"], [role="alert"] { border-radius: var(--au-radius) !important; }
+
+/* ---- Tooltips ------------------------------------------------------------ */
+[class*="Tooltip"] { border-radius: calc(var(--au-radius) * .6) !important; }

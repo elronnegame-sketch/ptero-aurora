@@ -1,0 +1,170 @@
+/* =========================================================================
+   Aurora — panneau d'administration (/admin, AdminLTE)
+   Toutes les règles sont limitées à .skin-blue (classe du <body> admin)
+   pour ne jamais toucher l'interface client.
+   ========================================================================= */
+
+.skin-blue,
+.skin-blue .wrapper,
+.skin-blue .content-wrapper {
+    background-color: var(--au-bg) !important;
+    color: var(--au-text) !important;
+    font-family: var(--au-font) !important;
+}
+.skin-blue .content-wrapper {
+    background-image:
+        radial-gradient(1000px 500px at 0% 0%, color-mix(in srgb, var(--au-accent) 14%, transparent), transparent 60%),
+        radial-gradient(800px 400px at 100% 0%, color-mix(in srgb, var(--au-accent-2) 10%, transparent), transparent 60%) !important;
+}
+.skin-blue h1, .skin-blue h2, .skin-blue h3, .skin-blue h4,
+.skin-blue .content-header > h1, .skin-blue .content-header > h1 > small {
+    color: var(--au-text) !important;
+    font-family: var(--au-font) !important;
+}
+.skin-blue .content-header > h1 > small { opacity: .6; }
+.skin-blue a { color: color-mix(in srgb, var(--au-accent) 75%, var(--au-text)); }
+.skin-blue a:hover { color: var(--au-accent-2); }
+
+/* ---- En-tête ------------------------------------------------------------- */
+.skin-blue .main-header .navbar,
+.skin-blue .main-header .logo {
+    background: var(--au-surface) !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--au-accent) 25%, transparent);
+    color: var(--au-text) !important;
+}
+.skin-blue .main-header .logo {
+    background: linear-gradient(135deg, var(--au-accent), var(--au-accent-2)) !important;
+    color: #fff !important;
+    font-weight: 600;
+}
+.skin-blue .main-header .navbar .nav > li > a,
+.skin-blue .main-header .navbar .sidebar-toggle { color: var(--au-text) !important; }
+.skin-blue .main-header .navbar .nav > li > a:hover,
+.skin-blue .main-header .navbar .sidebar-toggle:hover {
+    background: color-mix(in srgb, var(--au-accent) 18%, transparent) !important;
+}
+
+/* ---- Barre latérale ------------------------------------------------------ */
+.skin-blue .main-sidebar,
+.skin-blue .left-side,
+.skin-blue .wrapper { background-color: color-mix(in srgb, var(--au-bg) 70%, #000) !important; }
+.skin-blue .sidebar-menu > li.header {
+    background: transparent !important;
+    color: color-mix(in srgb, var(--au-text) 45%, transparent) !important;
+    letter-spacing: .08em;
+}
+.skin-blue .sidebar-menu > li > a {
+    color: color-mix(in srgb, var(--au-text) 75%, transparent) !important;
+    border-left: 3px solid transparent !important;
+    border-radius: 0 var(--au-radius) var(--au-radius) 0;
+    margin-right: 10px;
+}
+.skin-blue .sidebar-menu > li:hover > a,
+.skin-blue .sidebar-menu > li.active > a {
+    color: #fff !important;
+    background: color-mix(in srgb, var(--au-accent) 22%, transparent) !important;
+    border-left-color: var(--au-accent) !important;
+}
+
+/* ---- Boîtes -------------------------------------------------------------- */
+.skin-blue .box,
+.skin-blue .nav-tabs-custom,
+.skin-blue .info-box,
+.skin-blue .small-box,
+.skin-blue .modal-content,
+.skin-blue .callout {
+    background: color-mix(in srgb, var(--au-surface) calc(var(--au-glass-alpha) * 100%), transparent) !important;
+    backdrop-filter: blur(var(--au-blur));
+    -webkit-backdrop-filter: blur(var(--au-blur));
+    color: var(--au-text) !important;
+    border: 1px solid color-mix(in srgb, var(--au-text) 8%, transparent) !important;
+    border-radius: var(--au-radius) !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .2) !important;
+}
+.skin-blue .box { border-top: 3px solid var(--au-accent) !important; }
+.skin-blue .box.box-danger  { border-top-color: #ef4444 !important; }
+.skin-blue .box.box-success { border-top-color: #22c55e !important; }
+.skin-blue .box.box-warning { border-top-color: #f59e0b !important; }
+.skin-blue .box-header, .skin-blue .box-footer, .skin-blue .modal-header, .skin-blue .modal-footer {
+    background: transparent !important;
+    border-color: color-mix(in srgb, var(--au-text) 8%, transparent) !important;
+    color: var(--au-text) !important;
+}
+.skin-blue .box-header .box-title { color: var(--au-text) !important; }
+
+.skin-blue .nav-tabs-custom > .nav-tabs { border-color: color-mix(in srgb, var(--au-text) 8%, transparent) !important; }
+.skin-blue .nav-tabs-custom > .nav-tabs > li > a { color: color-mix(in srgb, var(--au-text) 70%, transparent) !important; }
+.skin-blue .nav-tabs-custom > .nav-tabs > li.active { border-top-color: var(--au-accent) !important; }
+.skin-blue .nav-tabs-custom > .nav-tabs > li.active > a {
+    background: transparent !important; color: var(--au-text) !important;
+}
+.skin-blue .nav-tabs-custom > .tab-content { background: transparent !important; }
+
+/* ---- Tableaux ------------------------------------------------------------ */
+.skin-blue .table, .skin-blue .table > tbody > tr > td, .skin-blue .table > thead > tr > th,
+.skin-blue .table > tbody > tr > th {
+    color: var(--au-text) !important;
+    border-color: color-mix(in srgb, var(--au-text) 8%, transparent) !important;
+    background: transparent !important;
+}
+.skin-blue .table-hover > tbody > tr:hover,
+.skin-blue .table-striped > tbody > tr:nth-of-type(odd) {
+    background: color-mix(in srgb, var(--au-accent) 8%, transparent) !important;
+}
+
+/* ---- Formulaires --------------------------------------------------------- */
+.skin-blue .form-control,
+.skin-blue .select2-container--default .select2-selection--single,
+.skin-blue .select2-container--default .select2-selection--multiple,
+.skin-blue .input-group-addon {
+    background: color-mix(in srgb, var(--au-bg) 80%, #000) !important;
+    color: var(--au-text) !important;
+    border: 1px solid color-mix(in srgb, var(--au-text) 14%, transparent) !important;
+    border-radius: calc(var(--au-radius) * .6) !important;
+}
+.skin-blue .form-control:focus {
+    border-color: var(--au-accent) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--au-accent) 28%, transparent) !important;
+}
+.skin-blue .select2-dropdown, .skin-blue .select2-results__option {
+    background: var(--au-surface) !important; color: var(--au-text) !important;
+}
+.skin-blue .select2-results__option--highlighted { background: var(--au-accent) !important; }
+.skin-blue .help-block, .skin-blue .text-muted { color: color-mix(in srgb, var(--au-text) 55%, transparent) !important; }
+.skin-blue code { background: color-mix(in srgb, var(--au-accent) 15%, transparent); color: var(--au-accent-2); border-radius: 4px; }
+
+/* ---- Boutons ------------------------------------------------------------- */
+.skin-blue .btn { border-radius: calc(var(--au-radius) * .6) !important; transition: filter .15s ease; }
+.skin-blue .btn:hover { filter: brightness(1.1); }
+.skin-blue .btn-primary {
+    background: linear-gradient(135deg, var(--au-accent), var(--au-accent-2)) !important;
+    border-color: transparent !important; color: #fff !important;
+}
+.skin-blue .btn-default {
+    background: color-mix(in srgb, var(--au-text) 10%, transparent) !important;
+    color: var(--au-text) !important;
+    border-color: color-mix(in srgb, var(--au-text) 15%, transparent) !important;
+}
+.skin-blue .label-primary, .skin-blue .bg-blue, .skin-blue .bg-light-blue { background: var(--au-accent) !important; }
+
+/* ---- Divers -------------------------------------------------------------- */
+.skin-blue .main-footer {
+    background: transparent !important;
+    color: color-mix(in srgb, var(--au-text) 50%, transparent) !important;
+    border-top-color: color-mix(in srgb, var(--au-text) 8%, transparent) !important;
+}
+.skin-blue .pagination > li > a, .skin-blue .pagination > li > span {
+    background: var(--au-surface) !important; color: var(--au-text) !important;
+    border-color: color-mix(in srgb, var(--au-text) 10%, transparent) !important;
+}
+.skin-blue .pagination > .active > a { background: var(--au-accent) !important; border-color: var(--au-accent) !important; }
+.skin-blue .breadcrumb { background: transparent !important; }
+.skin-blue .breadcrumb > li, .skin-blue .breadcrumb > .active { color: color-mix(in srgb, var(--au-text) 55%, transparent) !important; }
+.skin-blue .alert { border-radius: var(--au-radius) !important; }
+.skin-blue .dropdown-menu {
+    background: var(--au-surface) !important;
+    border-color: color-mix(in srgb, var(--au-text) 10%, transparent) !important;
+    border-radius: var(--au-radius) !important;
+}
+.skin-blue .dropdown-menu > li > a { color: var(--au-text) !important; }
+.skin-blue .dropdown-menu > li > a:hover { background: color-mix(in srgb, var(--au-accent) 20%, transparent) !important; }
