@@ -168,6 +168,14 @@ drop_swap() {
   if [[ "${SWAP_ADDED:-0}" == 1 ]]; then swapoff /swapfile-aurora && rm -f /swapfile-aurora; fi
 }
 
+# Affiche la fin du journal pour diagnostiquer sans chercher.
+build_fail() {
+  echo -e "${C_RED}✖ Échec de : $1${C_RESET}" >&2
+  echo -e "${C_DIM}--- 25 dernières lignes de $LOG_FILE ---${C_RESET}" >&2
+  tail -n 25 "$LOG_FILE" >&2 || true
+  exit 1
+}
+
 build_assets() {
   command -v node >/dev/null || die "Node.js absent. Installe Node 18+ ou utilise --css-only."
   command -v yarn >/dev/null || run npm install -g yarn
@@ -200,12 +208,14 @@ EOF
   ensure_swap
   trap drop_swap EXIT
   info "Installation des dépendances front (yarn)… quelques minutes"
-  run yarn install --frozen-lockfile --network-timeout 600000 || run yarn install --network-timeout 600000
+  if ! run yarn install --frozen-lockfile --network-timeout 600000; then
+    run yarn install --network-timeout 600000 || build_fail "yarn install"
+  fi
   info "Compilation du panel avec la palette Aurora…"
   local node_major; node_major="$(node -v | sed 's/^v//; s/\..*//')"
   local opts="--max-old-space-size=3072"
   (( node_major >= 17 )) && opts+=" --openssl-legacy-provider"
-  NODE_OPTIONS="$opts" run yarn build:production || die "Compilation échouée — voir $LOG_FILE"
+  NODE_OPTIONS="$opts" run yarn build:production || build_fail "yarn build:production"
   drop_swap; trap - EXIT
   ok "Panel recompilé avec les couleurs du thème"
 }
