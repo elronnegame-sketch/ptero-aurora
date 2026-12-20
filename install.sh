@@ -599,7 +599,8 @@ summary() {
   fi
   if [[ "$MODE" != wings ]]; then
     echo
-    echo "  Personnaliser le thème :"
+    echo -e "  Personnaliser le thème : ${C_BOLD}${APP_URL:-}/admin/aurora${C_RESET} (Admin → Thème Aurora)"
+    echo "  ou en ligne de commande :"
     echo "    ptero-aurora config            # assistant interactif"
     echo "    ptero-aurora preset ocean      # changer de preset"
     echo "    ptero-aurora set ACCENT '#ff4d8d'"

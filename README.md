@@ -42,6 +42,20 @@ bash <(curl -fsSL https://raw.githubusercontent.com/elronnegame-sketch/ptero-aur
 
 ## Personnaliser le thème
 
+### Depuis le panel (recommandé)
+
+**Admin → Thème Aurora** (`/admin/aurora`) :
+
+- nom du panel, logo et image de fond (envoi de fichier ou URL) ;
+- presets en un clic, sélecteurs de couleur avec **aperçu en direct** (la page d'admin change de couleur pendant que tu choisis) ;
+- arrondis, police Google Fonts, effet verre, admin sombre ;
+- CSS personnalisé ;
+- case « Recompiler toutes les couleurs » pour appliquer la palette à toute l'interface (~5 min).
+
+Les réglages sont appliqués par un petit service système (`ptero-aurora-panel.path`) qui tourne en root : le serveur web dépose seulement une demande, chaque valeur est revalidée et seules de vraies images situées dans le dossier d'upload sont acceptées. L'état (en attente, en cours, terminé, erreur) s'affiche en haut de la page.
+
+### En ligne de commande
+
 ```bash
 ptero-aurora config                 # assistant interactif
 ptero-aurora preset                 # liste les presets
