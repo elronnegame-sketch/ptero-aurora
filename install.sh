@@ -45,6 +45,10 @@ step()  { echo; echo -e "${C_VIOLET}${C_BOLD}━━ $* ${C_RESET}"; }
 on_err() {
   local code=$? line="$1" cmd="$2"
   (( BASH_SUBSHELL > 0 )) && exit "$code"
+  if [[ "$cmd" == *'"$@"'* ]]; then
+    echo -e "${C_DIM}--- 15 dernières lignes du journal ---${C_RESET}" >&2
+    tail -n 15 "$LOG_FILE" >&2 || true
+  fi
   die "Erreur à la ligne ${line} (commande : ${cmd})"
 }
 trap 'on_err $LINENO "$BASH_COMMAND"' ERR
@@ -449,8 +453,11 @@ install_docker_wings() {
 
   local arch; arch="$( [[ "$(uname -m)" == x86_64 ]] && echo amd64 || echo arm64 )"
   mkdir -p /etc/pterodactyl
-  run curl -fsSLo /usr/local/bin/wings "https://github.com/pterodactyl/wings/releases/latest/download/wings_linux_${arch}"
-  chmod u+x /usr/local/bin/wings
+  # Téléchargement dans un fichier temporaire puis remplacement : fonctionne
+  # même si Wings tourne déjà (sinon « Text file busy »).
+  run curl -fsSLo /usr/local/bin/wings.new "https://github.com/pterodactyl/wings/releases/latest/download/wings_linux_${arch}"
+  chmod u+x /usr/local/bin/wings.new
+  mv -f /usr/local/bin/wings.new /usr/local/bin/wings
 
   cat >/etc/systemd/system/wings.service <<'EOF'
 [Unit]
