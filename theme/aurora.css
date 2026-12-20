@@ -70,43 +70,53 @@ a { transition: color .15s ease; }
 }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--au-accent); }
 
+/*
+ * Sélecteurs : les composants Pterodactyl reçoivent des classes du type
+ *   NomDuFichier__Composant-sc-xxxx      (styled-components nommés)
+ *   NomDuFichier___StyledDiv-sc-xxxx     (prop css=, numérotés StyledDiv2, StyledDiv3…)
+ * On vise donc le nom exact suivi de "-" pour ne toucher qu'UN élément.
+ */
+
 /* ---- Barre de navigation ------------------------------------------------- */
-#NavigationBar, [class*="NavigationBar"], .bg-neutral-900.shadow-md {
+/* Conteneur extérieur : <div class="w-full bg-neutral-900 shadow-md overflow-x-auto"> */
+.w-full.bg-neutral-900.shadow-md {
     background: color-mix(in srgb, var(--au-surface) calc(var(--au-glass-alpha) * 100%), transparent) !important;
     backdrop-filter: blur(var(--au-blur)) saturate(140%);
     -webkit-backdrop-filter: blur(var(--au-blur)) saturate(140%);
     border-bottom: 1px solid color-mix(in srgb, var(--au-accent) 25%, transparent);
     box-shadow: 0 8px 30px rgba(0, 0, 0, .25) !important;
+    position: relative; z-index: 10;
+}
+#logo > a { font-weight: 700 !important; letter-spacing: -0.01em; }
+[class*="NavigationBar__RightNavigation-"] > a:hover,
+[class*="NavigationBar__RightNavigation-"] > a.active,
+[class*="NavigationBar__RightNavigation-"] > button:hover,
+[class*="NavigationBar__RightNavigation-"] > .navigation-link:hover {
+    background: color-mix(in srgb, var(--au-accent) 14%, transparent) !important;
+    box-shadow: inset 0 -2px 0 var(--au-accent) !important;
 }
 
-/* Sous-navigation (onglets serveur) */
-[class*="SubNavigation"] {
+/* Sous-navigation (onglets serveur / compte) */
+[class*="SubNavigation-"] {
     background: color-mix(in srgb, var(--au-surface) calc(var(--au-glass-alpha) * 85%), transparent) !important;
     backdrop-filter: blur(var(--au-blur));
     -webkit-backdrop-filter: blur(var(--au-blur));
+    border-bottom: 1px solid color-mix(in srgb, var(--au-text) 6%, transparent);
 }
-[class*="SubNavigation"] a.active,
-[class*="SubNavigation"] a:hover {
+[class*="SubNavigation-"] a.active,
+[class*="SubNavigation-"] a:hover {
     box-shadow: inset 0 -2px 0 var(--au-accent) !important;
     color: var(--au-text) !important;
 }
 
 /* ---- Cartes / blocs ------------------------------------------------------ */
-[class*="ContentBox"],
-[class*="TitledGreyBox"],
-[class*="GreyRowBox"],
-[class*="ServerRow"],
-[class*="StatBlock"],
-[class*="ServerContentBlock"] > div > div[class*="bg-"],
-.bg-neutral-700, .bg-gray-700, .bg-gray-600 {
+/* ContentBox : seul le bloc intérieur (1er div stylé) est une carte */
+[class*="ContentBox___StyledDiv-"],
+/* TitledGreyBox : le cadre extérieur */
+[class*="TitledGreyBox___StyledDiv-"],
+/* Lignes de serveurs, bases de données, sauvegardes… */
+[class*="GreyRowBox-"] {
     border-radius: var(--au-radius) !important;
-}
-
-[class*="ContentBox"],
-[class*="TitledGreyBox"],
-[class*="GreyRowBox"],
-[class*="ServerRow"],
-[class*="StatBlock"] {
     background-color: color-mix(in srgb, var(--au-surface) calc(var(--au-glass-alpha) * 100%), transparent) !important;
     backdrop-filter: blur(var(--au-blur));
     -webkit-backdrop-filter: blur(var(--au-blur));
@@ -114,17 +124,17 @@ a { transition: color .15s ease; }
     box-shadow: 0 10px 30px rgba(0, 0, 0, .18);
     transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
 }
+/* En-tête des TitledGreyBox (2e div stylé) */
+[class*="TitledGreyBox___StyledDiv2-"] {
+    background: color-mix(in srgb, var(--au-bg) 55%, transparent) !important;
+    border-radius: var(--au-radius) var(--au-radius) 0 0 !important;
+    border-bottom-color: color-mix(in srgb, var(--au-text) 8%, transparent) !important;
+}
 
-a[class*="GreyRowBox"]:hover,
-a[class*="ServerRow"]:hover {
+a[class*="GreyRowBox-"]:hover {
     transform: translateY(-2px);
     border-color: color-mix(in srgb, var(--au-accent) 60%, transparent) !important;
     box-shadow: 0 14px 34px color-mix(in srgb, var(--au-accent) 22%, transparent);
-}
-
-/* Titre des blocs */
-[class*="TitledGreyBox"] > div:first-child {
-    border-bottom-color: color-mix(in srgb, var(--au-text) 8%, transparent) !important;
 }
 
 /* ---- Formulaires --------------------------------------------------------- */
@@ -145,60 +155,67 @@ input[type="checkbox"]:checked, input[type="radio"]:checked {
 }
 
 /* ---- Boutons ------------------------------------------------------------- */
-button, a[role="button"], [class*="Button"] {
+/* Les couleurs des boutons viennent de la palette recompilée ; ici, forme et effets. */
+button, a[role="button"] {
     border-radius: calc(var(--au-radius) * .7) !important;
-    transition: filter .15s ease, transform .15s ease, box-shadow .15s ease !important;
-}
-button.bg-primary-500, button.bg-blue-500, button.bg-blue-600, button.bg-primary-600,
-[class*="Button"][color="primary"], button[type="submit"]:not([class*="bg-red"]):not([class*="bg-gray"]):not([class*="bg-neutral"]) {
-    background-image: linear-gradient(135deg, var(--au-accent), var(--au-accent-2)) !important;
-    border-color: transparent !important;
-    color: #fff !important;
-    box-shadow: 0 6px 18px color-mix(in srgb, var(--au-accent) 35%, transparent);
+    transition: filter .15s ease, transform .15s ease, box-shadow .15s ease, background-color .15s ease !important;
 }
 button:not(:disabled):hover { filter: brightness(1.08); }
 button:not(:disabled):active { transform: translateY(1px); }
 
 /* ---- Écran de connexion -------------------------------------------------- */
-[class*="LoginFormContainer"] form > div,
-[class*="LoginFormContainer"] > div {
+/*
+ * Structure (LoginFormContainer.tsx) :
+ *   Container
+ *   ├─ h2 (titre)          ├─ form > div (carte) > [div > img] + [div (champs)]
+ *   └─ p (copyright)
+ */
+[class*="LoginFormContainer__Container-"] > form > div {
+    position: relative; overflow: hidden;
     border-radius: calc(var(--au-radius) * 1.4) !important;
-}
-[class*="LoginFormContainer"] form > div {
     background: color-mix(in srgb, var(--au-surface) calc(var(--au-glass-alpha) * 100%), transparent) !important;
     backdrop-filter: blur(var(--au-blur));
     -webkit-backdrop-filter: blur(var(--au-blur));
     border: 1px solid color-mix(in srgb, var(--au-accent) 30%, transparent);
     box-shadow: 0 25px 60px rgba(0, 0, 0, .4), 0 0 0 1px color-mix(in srgb, var(--au-text) 5%, transparent) inset !important;
 }
-[class*="LoginFormContainer"] h2 {
+/* Liseré lumineux en haut de la carte */
+[class*="LoginFormContainer__Container-"] > form > div::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--au-accent), var(--au-accent-2), transparent);
+}
+[class*="LoginFormContainer__Container-"] > h2 {
     background: linear-gradient(90deg, var(--au-accent), var(--au-accent-2));
     -webkit-background-clip: text; background-clip: text;
     color: transparent !important;
     font-weight: 700 !important;
 }
-/* Liseré lumineux en haut de la carte */
-[class*="LoginFormContainer"] form > div { position: relative; overflow: hidden; }
-[class*="LoginFormContainer"] form > div::before {
-    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
-    background: linear-gradient(90deg, transparent, var(--au-accent), var(--au-accent-2), transparent);
-}
 /* Champs de connexion sombres (ils sont blancs par défaut) */
-[class*="LoginFormContainer"] input {
+[class*="LoginFormContainer__Container-"] input {
     background: color-mix(in srgb, var(--au-bg) 75%, #000) !important;
     color: var(--au-text) !important;
     border: 1px solid color-mix(in srgb, var(--au-text) 14%, transparent) !important;
     padding-top: .8rem !important; padding-bottom: .8rem !important;
 }
-[class*="LoginFormContainer"] input::placeholder { color: color-mix(in srgb, var(--au-text) 38%, transparent); }
-[class*="LoginFormContainer"] label {
+[class*="LoginFormContainer__Container-"] input::placeholder { color: color-mix(in srgb, var(--au-text) 38%, transparent); }
+[class*="LoginFormContainer__Container-"] label {
     color: color-mix(in srgb, var(--au-text) 72%, transparent) !important;
     font-weight: 600 !important; letter-spacing: .08em;
 }
-[class*="LoginFormContainer"] a { color: color-mix(in srgb, var(--au-text) 60%, transparent) !important; }
-[class*="LoginFormContainer"] a:hover { color: var(--au-accent) !important; }
+[class*="LoginFormContainer__Container-"] form a { color: color-mix(in srgb, var(--au-text) 60%, transparent) !important; }
+[class*="LoginFormContainer__Container-"] form a:hover { color: var(--au-accent) !important; }
+/* Bouton de connexion en dégradé */
+[class*="LoginFormContainer__Container-"] button[type="submit"] {
+    background-image: linear-gradient(135deg, var(--au-accent), var(--au-accent-2)) !important;
+    border-color: transparent !important;
+    color: #fff !important;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--au-accent) 35%, transparent);
+}
+/* Copyright discret */
+[class*="LoginFormContainer__Container-"] > p,
+[class*="LoginFormContainer__Container-"] > p a { color: color-mix(in srgb, var(--au-text) 35%, transparent) !important; }
 /* Mascotte (ou logo) qui flotte doucement */
-[class*="LoginFormContainer"] img { animation: au-float 6s ease-in-out infinite; }
+[class*="LoginFormContainer__Container-"] > form > div img { animation: au-float 6s ease-in-out infinite; }
 @keyframes au-float { 50% { transform: translateY(-8px); } }
 
 /* Autoremplissage du navigateur : garde le fond sombre */
@@ -214,37 +231,18 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 .grecaptcha-badge:hover { opacity: 1; }
 
 /* ---- Console ------------------------------------------------------------- */
-[class*="Console"] .xterm, .xterm-viewport, [class*="TerminalDiv"] {
-    border-radius: var(--au-radius) !important;
-}
-[class*="Console"] input[class*="CommandInput"], [class*="CommandInput"] {
-    border-radius: 0 0 var(--au-radius) var(--au-radius) !important;
-}
-
-/* ---- Indicateurs d'état -------------------------------------------------- */
-[class*="StatusIndicatorBox"]::before,
-[class*="status-bar"] {
-    border-radius: 999px !important;
-}
+.xterm-viewport { border-radius: var(--au-radius) var(--au-radius) 0 0; }
 
 /* ---- Modales ------------------------------------------------------------- */
-[class*="Modal"] [class*="ModalContainer"] > div,
-[role="dialog"] > div > div {
-    border-radius: calc(var(--au-radius) * 1.2) !important;
-}
-[class*="ModalMask"], [class*="Fade"][class*="fixed"] {
+[class*="ModalMask-"] {
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
 }
 
-/* ---- Barres de progression / graphes ------------------------------------- */
-[class*="ProgressBar"] > div, .bg-primary-500.h-full {
+/* ---- Barres de progression ----------------------------------------------- */
+[class*="ProgressBar__BarFill-"] {
     background-image: linear-gradient(90deg, var(--au-accent), var(--au-accent-2)) !important;
 }
 
-/* ---- Badges / alertes ---------------------------------------------------- */
-[class*="Pill"], [class*="Label"] { border-radius: 999px !important; }
-[class*="FlashMessage"], [role="alert"] { border-radius: var(--au-radius) !important; }
-
-/* ---- Tooltips ------------------------------------------------------------ */
-[class*="Tooltip"] { border-radius: calc(var(--au-radius) * .6) !important; }
+/* ---- Alertes ------------------------------------------------------------- */
+[role="alert"] { border-radius: var(--au-radius) !important; }
