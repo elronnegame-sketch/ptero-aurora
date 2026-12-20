@@ -2,7 +2,7 @@
 # =============================================================================
 #  ptero-aurora — gestion du thème Aurora pour Pterodactyl
 #
-#  ptero-aurora install [--preset NOM] [--css-only]   installe et applique
+#  ptero-aurora install [--preset NOM] [--name NOM] [--logo URL|FICHIER] [--css-only]
 #  ptero-aurora config                                assistant interactif
 #  ptero-aurora preset [NOM]                          liste / applique un preset
 #  ptero-aurora set CLÉ VALEUR [--css-only]           modifie une option
@@ -29,7 +29,10 @@ VIEWS=(
 MARK_START="<!-- ptero-aurora:start -->"
 MARK_END="<!-- ptero-aurora:end -->"
 TW_MARK="// >>> ptero-aurora"
-KEYS=(ACCENT ACCENT_2 BACKGROUND SURFACE TEXT RADIUS FONT BG_IMAGE GLASS ADMIN_DARK)
+KEYS=(PANEL_NAME LOGO ACCENT ACCENT_2 BACKGROUND SURFACE TEXT RADIUS FONT BG_IMAGE GLASS ADMIN_DARK)
+# Options qui ne demandent jamais de recompilation
+CSS_KEYS="PANEL_NAME|LOGO|RADIUS|FONT|BG_IMAGE|GLASS|ADMIN_DARK"
+export LC_ALL=C.UTF-8 LANG=C.UTF-8
 
 C_RESET=$'\e[0m'; C_BOLD=$'\e[1m'; C_DIM=$'\e[2m'
 C_CYAN=$'\e[38;5;81m'; C_GREEN=$'\e[38;5;114m'; C_YELLOW=$'\e[38;5;221m'; C_RED=$'\e[38;5;203m'
@@ -49,7 +52,7 @@ load_conf() {
   . "$CONF"
   : "${ACCENT:=#8b5cf6}" "${ACCENT_2:=#22d3ee}" "${BACKGROUND:=#0b0d17}" "${SURFACE:=#151a2e}"
   : "${TEXT:=#e6e9f5}" "${RADIUS:=12}" "${FONT:=Poppins}" "${BG_IMAGE:=}" "${GLASS:=yes}" "${ADMIN_DARK:=yes}"
-  : "${PRESET:=custom}"
+  : "${PRESET:=custom}" "${PANEL_NAME:=}" "${LOGO:=}"
 }
 
 save_conf() {
@@ -57,6 +60,10 @@ save_conf() {
   {
     echo "# Configuration du thème Aurora — modifiable à la main, puis : ptero-aurora apply"
     echo "PRESET=\"${PRESET}\""
+    echo "# Nom affiché (connexion, barre du haut, onglet, admin). Vide = nom actuel du panel."
+    printf 'PANEL_NAME=%q\n' "$PANEL_NAME"
+    echo "# Logo : URL https:// ou chemin d'une image sur le serveur (png, svg, webp…). Vide = mascotte."
+    printf 'LOGO=%q\n' "$LOGO"
     echo "ACCENT=\"${ACCENT}\"          # couleur principale (boutons, liens, focus)"
     echo "ACCENT_2=\"${ACCENT_2}\"        # 2e couleur des dégradés"
     echo "BACKGROUND=\"${BACKGROUND}\"      # fond de page"
@@ -64,7 +71,8 @@ save_conf() {
     echo "TEXT=\"${TEXT}\"            # couleur du texte"
     echo "RADIUS=\"${RADIUS}\"                # arrondi des coins en px"
     echo "FONT=\"${FONT}\"             # police Google Fonts (vide = police système)"
-    echo "BG_IMAGE=\"${BG_IMAGE}\"               # URL https:// ou chemin local d'une image de fond"
+    echo "# Image de fond : URL https:// ou chemin local"
+    printf 'BG_IMAGE=%q\n' "$BG_IMAGE"
     echo "GLASS=\"${GLASS}\"               # effet verre dépoli : yes / no"
     echo "ADMIN_DARK=\"${ADMIN_DARK}\"          # thème sombre pour /admin : yes / no"
   } >"$CONF"
@@ -88,23 +96,53 @@ validate() {
   [[ "$GLASS" =~ ^(yes|no)$ ]] || die "GLASS doit valoir yes ou no"
   [[ "$ADMIN_DARK" =~ ^(yes|no)$ ]] || die "ADMIN_DARK doit valoir yes ou no"
   [[ "$FONT" =~ ^[A-Za-z0-9\ ]*$ ]] || die "FONT : lettres, chiffres et espaces seulement"
+  (( ${#PANEL_NAME} <= 40 )) || die "PANEL_NAME : 40 caractères maximum"
+  case "$PANEL_NAME" in *[\"\\\$\`\<\>]*) die "PANEL_NAME ne doit pas contenir : \" \\ \$ \` < >" ;; esac
+  local img url_re='^https?://[^"'"'"' <>()]+$'
+  for img in LOGO BG_IMAGE; do
+    [[ -z "${!img}" || "${!img}" =~ $url_re || -f "${!img}" ]] \
+      || die "$img : URL https:// valide ou fichier existant attendu (reçu : ${!img})"
+  done
+}
+
+# Copie une image locale dans le dossier public du thème et renvoie son URL web.
+publish_image() {   # publish_image <source> <nom>
+  local src="$1" name="$2"
+  if [[ "$src" =~ ^https?:// ]]; then echo "$src"; return; fi
+  local ext="${src##*.}"; ext="${ext,,}"
+  rm -f "$PUBLIC_THEME/$name".*
+  cp -f "$src" "$PUBLIC_THEME/$name.$ext"
+  echo "/themes/aurora/$name.$ext?v=$(date +%s)"
+}
+
+# Nom du panel : .env + réglage en base (ce que lisent le titre et la barre du haut).
+apply_name() {
+  [[ -n "$PANEL_NAME" ]] || return 0
+  cd "$PANEL_DIR"
+  local esc="${PANEL_NAME//|/\\|}"; esc="${esc//&/\\&}"
+  if grep -q '^APP_NAME=' .env; then
+    sed -i "s|^APP_NAME=.*|APP_NAME=\"${esc}\"|" .env
+  else
+    echo "APP_NAME=\"${PANEL_NAME}\"" >>.env
+  fi
+  local sql_name="${PANEL_NAME//\'/\'\'}"
+  if command -v mysql >/dev/null; then
+    mysql -u root panel -e "DELETE FROM settings WHERE \`key\`='settings::app:name'; INSERT INTO settings (\`key\`, value) VALUES ('settings::app:name', '${sql_name}');" >>"$LOG_FILE" 2>&1 \
+      || warn "Nom non enregistré en base (change-le dans Admin → Settings)."
+  fi
+  run php artisan config:clear || true
+  run php artisan cache:clear || true
+  ok "Nom du panel : ${PANEL_NAME}"
 }
 
 # ------------------------------------------------------------------- CSS --
 render_css() {
   mkdir -p "$PUBLIC_THEME"
   local bg_css="none"
-  if [[ -n "$BG_IMAGE" ]]; then
-    if [[ "$BG_IMAGE" =~ ^https?:// ]]; then
-      bg_css="url('${BG_IMAGE}')"
-    elif [[ -f "$BG_IMAGE" ]]; then
-      local ext="${BG_IMAGE##*.}"
-      cp -f "$BG_IMAGE" "$PUBLIC_THEME/background.${ext}"
-      bg_css="url('/themes/aurora/background.${ext}?v=$(date +%s)')"
-    else
-      warn "BG_IMAGE introuvable : $BG_IMAGE (ignoré)"
-    fi
-  fi
+  [[ -n "$BG_IMAGE" ]] && bg_css="url('$(publish_image "$BG_IMAGE" background)')"
+  LOGO_URL=""
+  [[ -n "$LOGO" ]] && LOGO_URL="$(publish_image "$LOGO" logo)"
+  local name_css="${PANEL_NAME//\\/\\\\}"; name_css="${name_css//\"/\\\"}"
   local blur="0px" glass_alpha="1"
   [[ "$GLASS" == yes ]] && { blur="14px"; glass_alpha="0.72"; }
 
@@ -127,6 +165,7 @@ render_css() {
     echo "}"
     cat "$AURORA_DIR/theme/aurora.css"
     [[ "$ADMIN_DARK" == yes ]] && cat "$AURORA_DIR/theme/admin.css"
+    render_branding "$name_css"
     echo
     echo "/* ---- custom.css ---- */"
     cat "$CUSTOM_CSS" 2>/dev/null || true
@@ -134,10 +173,64 @@ render_css() {
   ok "CSS généré : public/themes/aurora/theme.css"
 }
 
+# Règles CSS du logo et du nom, générées seulement si l'option est remplie.
+render_branding() {
+  local name="$1"
+  echo
+  echo "/* ---- Marque : logo et nom ---- */"
+  if [[ -n "$LOGO_URL" ]]; then
+    cat <<EOF
+/* Page de connexion : le logo remplace la mascotte */
+[class*="LoginFormContainer"] img {
+    content: url('${LOGO_URL}');
+    object-fit: contain;
+    max-height: 200px;
+    filter: drop-shadow(0 10px 30px color-mix(in srgb, var(--au-accent) 45%, transparent));
+}
+/* Barre du haut (client) */
+#logo a, #logo > a, #logo {
+    display: inline-flex !important; align-items: center; gap: .65rem;
+}
+#logo a::before {
+    content: ""; flex: none; width: 34px; height: 34px;
+    background: url('${LOGO_URL}') center / contain no-repeat;
+}
+/* Admin */
+.skin-blue .main-header .logo { display: flex !important; align-items: center; justify-content: center; gap: .5rem; }
+.skin-blue .main-header .logo::before {
+    content: ""; flex: none; width: 28px; height: 28px;
+    background: url('${LOGO_URL}') center / contain no-repeat;
+}
+EOF
+  fi
+  if [[ -n "$name" ]]; then
+    cat <<EOF
+/* Nom du panel au-dessus du formulaire de connexion */
+[class*="LoginFormContainer"]::before {
+    content: "${name}";
+    display: block; text-align: center;
+    font-family: var(--au-font); font-size: clamp(2rem, 5vw, 2.8rem); font-weight: 800;
+    letter-spacing: -0.02em; line-height: 1.1; margin-bottom: .35rem;
+    background: linear-gradient(90deg, var(--au-text), var(--au-accent) 55%, var(--au-accent-2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+/* Le titre "Login to Continue" devient un sous-titre discret */
+[class*="LoginFormContainer"] h2 {
+    font-size: 1rem !important; font-weight: 500 !important;
+    background: none !important; -webkit-text-fill-color: currentColor;
+    color: color-mix(in srgb, var(--au-text) 55%, transparent) !important;
+    letter-spacing: .04em;
+}
+EOF
+  fi
+}
+
 inject_views() {
   local v ver block
   ver="$(date +%s)"
-  block="${MARK_START}\n    <link rel=\"stylesheet\" href=\"/themes/aurora/theme.css?v=${ver}\">\n    ${MARK_END}"
+  block="${MARK_START}\n    <link rel=\"stylesheet\" href=\"/themes/aurora/theme.css?v=${ver}\">"
+  [[ -n "${LOGO_URL:-}" ]] && block+="\n    <link rel=\"icon\" href=\"${LOGO_URL}\">"
+  block+="\n    ${MARK_END}"
   for v in "${VIEWS[@]}"; do
     [[ -f "$v" ]] || { warn "Vue absente : $v"; continue; }
     [[ -f "$BACKUP_DIR/$(basename "$v").orig" ]] || { mkdir -p "$BACKUP_DIR"; cp -f "$v" "$BACKUP_DIR/$(basename "$v").orig"; }
@@ -176,18 +269,54 @@ build_fail() {
   exit 1
 }
 
+# Installe la version de Node exigée par le panel (champ "engines" de package.json).
+ensure_node() {
+  local need=22 cur=0
+  if command -v node >/dev/null; then
+    cur="$(node -v | sed 's/^v//; s/\..*//')"
+    need="$(node -e 'const e=((require("./package.json").engines)||{}).node||"";const m=e.match(/(\d+)/);console.log(m?m[1]:0)' 2>/dev/null || echo 22)"
+    (( need > 0 )) || need=18
+  fi
+  if (( cur < need )); then
+    info "Le panel exige Node ${need}+ (installé : ${cur:-aucun}) — mise à jour…"
+    command -v apt-get >/dev/null || die "Installe Node ${need}+ manuellement."
+    run bash -c "curl -fsSL https://deb.nodesource.com/setup_${need}.x | bash -" || build_fail "dépôt NodeSource ${need}.x"
+    run apt-get install -y nodejs || build_fail "installation de Node ${need}"
+    hash -r
+    ok "Node $(node -v)"
+  fi
+}
+
 build_assets() {
-  command -v node >/dev/null || die "Node.js absent. Installe Node 18+ ou utilise --css-only."
-  command -v yarn >/dev/null || run npm install -g yarn
   cd "$PANEL_DIR"
   [[ -f package.json && -d resources/scripts ]] || die "Sources front du panel absentes."
+  ensure_node
+
+  # Gestionnaire de paquets et script de build selon la version du panel
+  local pm=yarn script
+  [[ -f pnpm-lock.yaml ]] && pm=pnpm
+  if [[ "$pm" == pnpm ]]; then
+    command -v pnpm >/dev/null || { run corepack enable || run npm install -g pnpm; }
+  else
+    command -v yarn >/dev/null || run npm install -g yarn
+  fi
+  script="$(node -e 'const s=require("./package.json").scripts||{};console.log(s["build:production"]?"build:production":(s.build?"build":""))')"
+  [[ -n "$script" ]] || { warn "Aucun script de build trouvé : couleurs non recompilées (CSS seul)."; return 0; }
+
+  # La palette ne s'injecte que dans une config Tailwind CommonJS (panel 1.x).
+  local tw=""
+  for f in tailwind.config.js tailwind.config.cjs; do [[ -f "$f" ]] && { tw="$f"; break; }; done
+  if [[ -z "$tw" ]] || ! grep -q 'module.exports' "$tw"; then
+    warn "Config Tailwind non compatible avec cette version du panel : couleurs non recompilées (le thème CSS reste appliqué)."
+    return 0
+  fi
 
   # Sauvegardes d'origine (refaites si le panel a été mis à jour entre-temps)
-  if ! grep -q "$TW_MARK" tailwind.config.js; then
+  if ! grep -q "$TW_MARK" "$tw"; then
     mkdir -p "$BACKUP_DIR"
-    cp -f tailwind.config.js "$BACKUP_DIR/tailwind.config.js.orig"
-    rm -rf "$BACKUP_DIR/assets.orig"; cp -a public/assets "$BACKUP_DIR/assets.orig"
-    cat >>tailwind.config.js <<EOF
+    cp -f "$tw" "$BACKUP_DIR/tailwind.config.js.orig"
+    rm -rf "$BACKUP_DIR/assets.orig"; [[ -d public/assets ]] && cp -a public/assets "$BACKUP_DIR/assets.orig"
+    cat >>"$tw" <<EOF
 
 ${TW_MARK}
 try {
@@ -207,15 +336,17 @@ EOF
 
   ensure_swap
   trap drop_swap EXIT
-  info "Installation des dépendances front (yarn)… quelques minutes"
-  if ! run yarn install --frozen-lockfile --network-timeout 600000; then
+  info "Installation des dépendances front (${pm})… quelques minutes"
+  if [[ "$pm" == pnpm ]]; then
+    run pnpm install --frozen-lockfile || run pnpm install || build_fail "pnpm install"
+  elif ! run yarn install --frozen-lockfile --network-timeout 600000; then
     run yarn install --network-timeout 600000 || build_fail "yarn install"
   fi
   info "Compilation du panel avec la palette Aurora…"
-  local node_major; node_major="$(node -v | sed 's/^v//; s/\..*//')"
   local opts="--max-old-space-size=3072"
-  (( node_major >= 17 )) && opts+=" --openssl-legacy-provider"
-  NODE_OPTIONS="$opts" run yarn build:production || build_fail "yarn build:production"
+  # Ancien webpack (md4) : nécessaire seulement s'il est utilisé.
+  grep -q '"webpack"' package.json && opts+=" --openssl-legacy-provider"
+  NODE_OPTIONS="$opts" run "$pm" run "$script" || build_fail "$pm run $script"
   drop_swap; trap - EXIT
   ok "Panel recompilé avec les couleurs du thème"
 }
@@ -233,6 +364,7 @@ apply() {
   local css_only="${1:-no}"
   render_css
   inject_views
+  apply_name
   if [[ "$css_only" == yes ]]; then
     info "Mode CSS seul : couleurs du panel non recompilées"
   else
@@ -246,13 +378,25 @@ parse_css_only() { local a; for a in "$@"; do [[ "$a" == --css-only ]] && { echo
 
 cmd_install() {
   need_root; need_panel
-  local preset="midnight" css_only
+  local preset="midnight" css_only name="" logo="" has_name=no has_logo=no
   css_only="$(parse_css_only "$@")"
   while [[ $# -gt 0 ]]; do
-    case "$1" in --preset) preset="${2:?nom de preset manquant}"; shift 2 ;; *) shift ;; esac
+    case "$1" in
+      --preset) preset="${2:?nom de preset manquant}"; shift 2 ;;
+      --name)   name="${2-}"; has_name=yes; shift 2 ;;
+      --logo)   logo="${2-}"; has_logo=yes; shift 2 ;;
+      *) shift ;;
+    esac
   done
+  # Réinstallation : on garde les réglages existants (logo, nom, police…)
+  # shellcheck disable=SC1090
+  [[ -f "$CONF" ]] && . "$CONF"
   load_preset "$preset"
   : "${RADIUS:=12}" "${FONT:=Poppins}" "${BG_IMAGE:=}" "${GLASS:=yes}" "${ADMIN_DARK:=yes}"
+  : "${PANEL_NAME:=}" "${LOGO:=}"
+  [[ "$has_name" == yes ]] && PANEL_NAME="$name"
+  [[ "$has_logo" == yes ]] && LOGO="$logo"
+  validate
   save_conf
   apply "$css_only"
 }
@@ -284,7 +428,7 @@ cmd_set() {
   validate; save_conf
   # Seules les couleurs nécessitent une recompilation.
   local css_only; css_only="$(parse_css_only "$@")"
-  [[ "$key" =~ ^(RADIUS|FONT|BG_IMAGE|GLASS|ADMIN_DARK)$ ]] && css_only=yes
+  [[ "$key" =~ ^(${CSS_KEYS})$ ]] && css_only=yes
   apply "$css_only"
 }
 
