@@ -10,6 +10,8 @@
 #  ptero-aurora apply [--css-only]                    réapplique (après MAJ du panel)
 #  ptero-aurora update                                met à jour Aurora puis réapplique
 #  ptero-aurora uninstall                             retire le thème
+#
+#  Tout est aussi réglable depuis le panel : Admin → Thème Aurora (/admin/aurora)
 # =============================================================================
 set -Eeuo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
@@ -32,6 +34,15 @@ TW_MARK="// >>> ptero-aurora"
 KEYS=(PANEL_NAME LOGO ACCENT ACCENT_2 BACKGROUND SURFACE TEXT RADIUS FONT BG_IMAGE GLASS ADMIN_DARK)
 # Options qui ne demandent jamais de recompilation
 CSS_KEYS="PANEL_NAME|LOGO|RADIUS|FONT|BG_IMAGE|GLASS|ADMIN_DARK"
+URL_RE='^https?://[^"'"'"' <>()]+$'
+# Page admin « Thème Aurora » (échanges avec le serveur web)
+PANEL_STATE="$PANEL_DIR/storage/app/aurora"
+UPLOADS_DIR="$PANEL_STATE/uploads"
+ADMIN_ROUTES="$PANEL_DIR/routes/admin.php"
+ADMIN_CTRL="$PANEL_DIR/app/Http/Controllers/Admin/AuroraController.php"
+ADMIN_VIEW_DIR="$PANEL_DIR/resources/views/admin/aurora"
+ADMIN_LAYOUT="$PANEL_DIR/resources/views/layouts/admin.blade.php"
+SYNC_UNIT="ptero-aurora-panel"
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 
 C_RESET=$'\e[0m'; C_BOLD=$'\e[1m'; C_DIM=$'\e[2m'
@@ -39,7 +50,7 @@ C_CYAN=$'\e[38;5;81m'; C_GREEN=$'\e[38;5;114m'; C_YELLOW=$'\e[38;5;221m'; C_RED=
 info() { echo -e "${C_CYAN}➜${C_RESET} $*"; }
 ok()   { echo -e "${C_GREEN}✔${C_RESET} $*"; }
 warn() { echo -e "${C_YELLOW}⚠${C_RESET} $*"; }
-die()  { echo -e "${C_RED}✖ $*${C_RESET}" >&2; exit 1; }
+die()  { echo -e "${C_RED}✖ $*${C_RESET}" >&2; write_status error "$*"; exit 1; }
 run()  { "$@" >>"$LOG_FILE" 2>&1; }
 
 need_root()  { [[ $EUID -eq 0 ]] || die "À lancer en root."; }
@@ -98,9 +109,9 @@ validate() {
   [[ "$FONT" =~ ^[A-Za-z0-9\ ]*$ ]] || die "FONT : lettres, chiffres et espaces seulement"
   (( ${#PANEL_NAME} <= 40 )) || die "PANEL_NAME : 40 caractères maximum"
   case "$PANEL_NAME" in *[\"\\\$\`\<\>]*) die "PANEL_NAME ne doit pas contenir : \" \\ \$ \` < >" ;; esac
-  local img url_re='^https?://[^"'"'"' <>()]+$'
+  local img
   for img in LOGO BG_IMAGE; do
-    [[ -z "${!img}" || "${!img}" =~ $url_re || -f "${!img}" ]] \
+    [[ -z "${!img}" || "${!img}" =~ $URL_RE || -f "${!img}" ]] \
       || die "$img : URL https:// valide ou fichier existant attendu (reçu : ${!img})"
   done
 }
@@ -139,7 +150,9 @@ apply_name() {
 render_css() {
   mkdir -p "$PUBLIC_THEME"
   local bg_css="none"
-  [[ -n "$BG_IMAGE" ]] && bg_css="url('$(publish_image "$BG_IMAGE" background)')"
+  BG_URL=""
+  [[ -n "$BG_IMAGE" ]] && BG_URL="$(publish_image "$BG_IMAGE" background)"
+  [[ -n "$BG_URL" ]] && bg_css="url('${BG_URL}')"
   LOGO_URL=""
   [[ -n "$LOGO" ]] && LOGO_URL="$(publish_image "$LOGO" logo)"
   local name_css="${PANEL_NAME//\\/\\\\}"; name_css="${name_css//\"/\\\"}"
@@ -258,7 +271,16 @@ ensure_swap() {
   fi
 }
 drop_swap() {
-  if [[ "${SWAP_ADDED:-0}" == 1 ]]; then swapoff /swapfile-aurora && rm -f /swapfile-aurora; fi
+  if [[ "${SWAP_ADDED:-0}" == 1 ]]; then swapoff /swapfile-aurora && rm -f /swapfile-aurora; SWAP_ADDED=0; fi
+}
+
+# Nettoyage en fin de script, quelle que soit l'issue.
+on_exit() {
+  local rc=$?
+  drop_swap || true
+  if [[ -n "${PANEL_SYNC:-}" && "${SYNC_DONE:-0}" != 1 && "${ERROR_REPORTED:-0}" != 1 && $rc -ne 0 ]]; then
+    write_status error "Échec de l'application (voir $LOG_FILE sur le serveur)."
+  fi
 }
 
 # Affiche la fin du journal pour diagnostiquer sans chercher.
@@ -266,6 +288,14 @@ build_fail() {
   echo -e "${C_RED}✖ Échec de : $1${C_RESET}" >&2
   echo -e "${C_DIM}--- 25 dernières lignes de $LOG_FILE ---${C_RESET}" >&2
   tail -n 25 "$LOG_FILE" >&2 || true
+  # Le build efface public/assets au départ : on remet les fichiers d'origine
+  # pour que le panel reste utilisable.
+  if [[ "${BUILD_STARTED:-0}" == 1 && -d "$BACKUP_DIR/assets.orig" ]]; then
+    rm -rf "$PANEL_DIR/public/assets" && cp -a "$BACKUP_DIR/assets.orig" "$PANEL_DIR/public/assets"
+    chown -R www-data:www-data "$PANEL_DIR/public/assets"
+    warn "Fichiers d'origine du panel restaurés (panel utilisable, couleurs d'origine)."
+  fi
+  write_status error "Échec de la recompilation ($1). Le thème CSS reste appliqué."
   exit 1
 }
 
@@ -335,7 +365,6 @@ EOF
 EOF
 
   ensure_swap
-  trap drop_swap EXIT
   info "Installation des dépendances front (${pm})… quelques minutes"
   if [[ "$pm" == pnpm ]]; then
     run pnpm install --frozen-lockfile || run pnpm install || build_fail "pnpm install"
@@ -346,8 +375,10 @@ EOF
   local opts="--max-old-space-size=3072"
   # Ancien webpack (md4) : nécessaire seulement s'il est utilisé.
   grep -q '"webpack"' package.json && opts+=" --openssl-legacy-provider"
+  BUILD_STARTED=1
   NODE_OPTIONS="$opts" run "$pm" run "$script" || build_fail "$pm run $script"
-  drop_swap; trap - EXIT
+  BUILD_STARTED=0
+  drop_swap
   ok "Panel recompilé avec les couleurs du thème"
 }
 
@@ -356,6 +387,222 @@ finish() {
   chown -R www-data:www-data "$PANEL_DIR"
   run php artisan view:clear || true
   run php artisan config:clear || true
+  run php artisan route:clear || true
+}
+
+# ------------------------------------------------ page admin « Thème Aurora » --
+# Statut lu par la page admin (uniquement pendant une synchro lancée depuis le panel).
+write_status() {   # write_status <queued|running|done|error> <message>
+  [[ -n "${PANEL_SYNC:-}" && -d "$PANEL_STATE" ]] || return 0
+  [[ "$1" == error ]] && ERROR_REPORTED=1
+  php -r 'echo json_encode(["state" => $argv[1], "message" => $argv[2], "at" => time()], JSON_UNESCAPED_UNICODE);' \
+      "$1" "$2" >"$PANEL_STATE/status.json" 2>/dev/null || return 0
+  chown www-data:www-data "$PANEL_STATE/status.json" 2>/dev/null || true
+}
+
+# Expose la configuration actuelle et les presets à la page admin (lecture seule).
+export_state() {
+  [[ -d "$PANEL_STATE" ]] || return 0
+  local args=() k
+  for k in PRESET "${KEYS[@]}"; do args+=("$k=${!k}"); done
+  args+=("LOGO_URL=${LOGO_URL:-}" "BG_URL=${BG_URL:-}")
+  AU_CSS="$CUSTOM_CSS" php -r '
+    $o = [];
+    foreach (array_slice($argv, 1) as $a) { [$k, $v] = explode("=", $a, 2); $o[$k] = $v; }
+    $o["CUSTOM_CSS"] = (string) @file_get_contents(getenv("AU_CSS"));
+    echo json_encode($o, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+  ' "${args[@]}" >"$PANEL_STATE/theme.json"
+
+  local presets=() f
+  for f in "$AURORA_DIR"/theme/presets/*.conf; do
+    presets+=("$( . "$f"; printf '%s|%s|%s|%s|%s|%s|%s' "$(basename "$f" .conf)" "${DESCRIPTION:-}" "$ACCENT" "$ACCENT_2" "$BACKGROUND" "$SURFACE" "$TEXT" )")
+  done
+  php -r '
+    $o = [];
+    foreach (array_slice($argv, 1) as $line) {
+      $p = explode("|", $line);
+      $o[] = ["name" => $p[0], "description" => $p[1], "ACCENT" => $p[2], "ACCENT_2" => $p[3],
+              "BACKGROUND" => $p[4], "SURFACE" => $p[5], "TEXT" => $p[6]];
+    }
+    echo json_encode($o, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+  ' "${presets[@]}" >"$PANEL_STATE/presets.json"
+  chown www-data:www-data "$PANEL_STATE/theme.json" "$PANEL_STATE/presets.json"
+}
+
+install_admin_ui() {
+  if [[ ! -f "$ADMIN_ROUTES" || ! -d "$(dirname "$ADMIN_CTRL")" || ! -f "$ADMIN_LAYOUT" ]]; then
+    warn "Structure de l'admin inattendue : page « Thème Aurora » non installée."
+    return 0
+  fi
+  cp -f "$AURORA_DIR/panel/AuroraController.php" "$ADMIN_CTRL"
+  mkdir -p "$ADMIN_VIEW_DIR"
+  cp -f "$AURORA_DIR/panel/index.blade.php" "$ADMIN_VIEW_DIR/index.blade.php"
+
+  # Routes (préfixe /admin et contrôle admin déjà appliqués par le panel à ce fichier)
+  sed -i '/^\/\/ >>> ptero-aurora:routes/,/^\/\/ <<< ptero-aurora:routes/d' "$ADMIN_ROUTES"
+  cat >>"$ADMIN_ROUTES" <<'EOF'
+// >>> ptero-aurora:routes
+Route::group(['prefix' => 'aurora'], function () {
+    Route::get('/', [\Pterodactyl\Http\Controllers\Admin\AuroraController::class, 'index'])->name('admin.aurora');
+    Route::post('/', [\Pterodactyl\Http\Controllers\Admin\AuroraController::class, 'update'])->name('admin.aurora.update');
+    Route::get('/status', [\Pterodactyl\Http\Controllers\Admin\AuroraController::class, 'status'])->name('admin.aurora.status');
+});
+// <<< ptero-aurora:routes
+EOF
+
+  # Lien dans le menu de gauche, juste avant la section « MANAGEMENT »
+  sed -i '/ptero-aurora:menu-start/,/ptero-aurora:menu-end/d' "$ADMIN_LAYOUT"
+  local menu; menu="$(mktemp)"
+  cat >"$menu" <<'EOF'
+                        <!-- ptero-aurora:menu-start -->
+                        <li class="{{ \Illuminate\Support\Str::startsWith((string) Route::currentRouteName(), 'admin.aurora') ? 'active' : '' }}">
+                            <a href="{{ route('admin.aurora') }}"><i class="fa fa-paint-brush"></i> <span>Thème Aurora</span></a>
+                        </li>
+                        <!-- ptero-aurora:menu-end -->
+EOF
+  if grep -qE 'class="header">[[:space:]]*MANAGEMENT' "$ADMIN_LAYOUT"; then
+    awk -v f="$menu" '!d && /class="header">[[:space:]]*MANAGEMENT/ { while ((getline l < f) > 0) print l; d = 1 } { print }' \
+        "$ADMIN_LAYOUT" >"$ADMIN_LAYOUT.aurora.tmp" && cat "$ADMIN_LAYOUT.aurora.tmp" >"$ADMIN_LAYOUT"
+    rm -f "$ADMIN_LAYOUT.aurora.tmp"
+  else
+    warn "Menu admin non reconnu : la page reste accessible sur /admin/aurora."
+  fi
+  rm -f "$menu"
+
+  # Dossier d'échange avec le serveur web
+  mkdir -p "$UPLOADS_DIR"
+  chown -R www-data:www-data "$PANEL_STATE"
+  chmod 755 "$PANEL_STATE" "$UPLOADS_DIR"
+
+  # Service root qui applique les demandes de la page admin
+  cat >"/etc/systemd/system/${SYNC_UNIT}.service" <<EOF
+[Unit]
+Description=Ptero Aurora - applique le thème demandé depuis l'admin du panel
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+TimeoutStartSec=30min
+ExecStart=/usr/local/bin/ptero-aurora panel-sync
+EOF
+  cat >"/etc/systemd/system/${SYNC_UNIT}.path" <<EOF
+[Unit]
+Description=Ptero Aurora - surveille les demandes de l'admin du panel
+
+[Path]
+PathExists=${PANEL_STATE}/request
+Unit=${SYNC_UNIT}.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  run systemctl daemon-reload
+  run systemctl enable --now "${SYNC_UNIT}.path" || warn "Service ${SYNC_UNIT}.path non démarré."
+  ok "Page admin installée : ${C_BOLD}/admin/aurora${C_RESET} (menu « Thème Aurora »)"
+}
+
+remove_admin_ui() {
+  systemctl disable --now "${SYNC_UNIT}.path" >>"$LOG_FILE" 2>&1 || true
+  rm -f "/etc/systemd/system/${SYNC_UNIT}.path" "/etc/systemd/system/${SYNC_UNIT}.service"
+  systemctl daemon-reload >>"$LOG_FILE" 2>&1 || true
+  rm -f "$ADMIN_CTRL"; rm -rf "$ADMIN_VIEW_DIR" "$PANEL_STATE"
+  [[ -f "$ADMIN_ROUTES" ]] && sed -i '/^\/\/ >>> ptero-aurora:routes/,/^\/\/ <<< ptero-aurora:routes/d' "$ADMIN_ROUTES"
+  [[ -f "$ADMIN_LAYOUT" ]] && sed -i '/ptero-aurora:menu-start/,/ptero-aurora:menu-end/d' "$ADMIN_LAYOUT"
+  true
+}
+
+# Image envoyée depuis le panel : on n'accepte qu'un vrai fichier image situé
+# dans le dossier d'upload (pas de lien symbolique ni de chemin arbitraire),
+# copié dans un dossier root avant usage.
+import_image() {   # import_image <LOGO|BG_IMAGE> <valeur demandée>
+  local key="$1" val="$2" cur="${!1}"
+  if [[ -z "$val" || "$val" == "$cur" || "$val" =~ $URL_RE ]]; then
+    printf -v "$key" '%s' "$val"; return 0
+  fi
+  local real
+  real="$(realpath -e -- "$val" 2>/dev/null || true)"
+  if [[ -z "$real" || "$real" != "$UPLOADS_DIR/"* ]]; then
+    warn "$key refusé : fichier hors du dossier d'upload"; return 0
+  fi
+  local ext="${real##*.}"; ext="${ext,,}"
+  [[ "$ext" =~ ^(png|jpg|jpeg|webp|gif)$ ]] || { warn "$key refusé : extension .$ext"; return 0; }
+  mkdir -p "$STATE_DIR/uploads"
+  local dest="$STATE_DIR/uploads/${key,,}.$ext" tmp="$STATE_DIR/uploads/.incoming"
+  rm -f "$tmp"
+  cp -P -- "$real" "$tmp"
+  local mime=""
+  [[ -f "$tmp" && ! -L "$tmp" ]] && mime="$(php -r 'echo (new finfo(FILEINFO_MIME_TYPE))->file($argv[1]);' "$tmp" 2>/dev/null || true)"
+  if [[ "$mime" =~ ^image/(png|jpeg|webp|gif)$ ]]; then
+    rm -f "$STATE_DIR/uploads/${key,,}".*
+    mv -f "$tmp" "$dest"
+    printf -v "$key" '%s' "$dest"
+  else
+    rm -f "$tmp"; warn "$key refusé : ce n'est pas une image (${mime:-inconnu})"
+  fi
+}
+
+# Lancé par systemd (root) quand la page admin dépose une demande.
+cmd_panel_sync() {
+  need_root; need_panel
+  PANEL_SYNC=1
+  rm -f "$PANEL_STATE/request"
+  [[ -f "$PANEL_STATE/pending.json" ]] || return 0
+
+  # On récupère la demande dans un dossier root avant de la lire
+  local tmp; tmp="$(mktemp -d)"
+  cp -P -- "$PANEL_STATE/pending.json" "$tmp/pending.json"
+  rm -f "$PANEL_STATE/pending.json"
+  [[ -f "$tmp/pending.json" && ! -L "$tmp/pending.json" ]] || die "Demande invalide."
+  write_status running "Application du thème…"
+
+  load_conf
+  # Seules les clés connues sont importées, chaque valeur est protégée par escapeshellarg
+  # puis revalidée par validate().
+  local line key val rebuild=0 new_logo="$LOGO" new_bg="$BG_IMAGE"
+  while IFS= read -r line; do
+    key="${line%%=*}"
+    eval "val=${line#*=}"
+    case "$key" in
+      PRESET)   [[ "$val" =~ ^[a-z0-9_-]{1,30}$ ]] && PRESET="$val" ;;
+      PANEL_NAME|ACCENT|ACCENT_2|BACKGROUND|SURFACE|TEXT|RADIUS|FONT|GLASS|ADMIN_DARK)
+                printf -v "$key" '%s' "$val" ;;
+      LOGO)     new_logo="$val" ;;
+      BG_IMAGE) new_bg="$val" ;;
+      REBUILD)  [[ "$val" == 1 ]] && rebuild=1 ;;
+    esac
+  done < <(php -r '
+    $d = json_decode((string) file_get_contents($argv[1]), true);
+    if (!is_array($d)) exit(1);
+    $keys = ["PRESET","PANEL_NAME","ACCENT","ACCENT_2","BACKGROUND","SURFACE","TEXT","RADIUS",
+             "FONT","GLASS","ADMIN_DARK","LOGO","BG_IMAGE","REBUILD"];
+    foreach ($keys as $k) {
+      if (!array_key_exists($k, $d) || !is_scalar($d[$k])) continue;
+      $v = str_replace(["\r", "\n", "\0"], "", (string) $d[$k]);
+      echo $k, "=", escapeshellarg($v), "\n";
+    }
+  ' "$tmp/pending.json")
+  import_image LOGO "$new_logo"
+  import_image BG_IMAGE "$new_bg"
+
+  # CSS personnalisé
+  php -r '
+    $d = json_decode((string) file_get_contents($argv[1]), true);
+    if (is_array($d) && isset($d["CUSTOM_CSS"]) && is_string($d["CUSTOM_CSS"])) {
+      file_put_contents($argv[2], substr($d["CUSTOM_CSS"], 0, 20000));
+    }
+  ' "$tmp/pending.json" "$CUSTOM_CSS"
+  rm -rf "$tmp"
+
+  validate
+  save_conf
+  if [[ "$rebuild" == 1 ]]; then
+    write_status running "Recompilation des couleurs du panel (~5 min)…"
+    apply no
+  else
+    apply yes
+  fi
+  SYNC_DONE=1
+  write_status done "Thème appliqué ($(date '+%H:%M')). Rafraîchis les pages ouvertes (Ctrl+F5)."
 }
 
 # ------------------------------------------------------------- commandes --
@@ -365,6 +612,8 @@ apply() {
   render_css
   inject_views
   apply_name
+  [[ -n "${PANEL_SYNC:-}" ]] || install_admin_ui
+  export_state
   if [[ "$css_only" == yes ]]; then
     info "Mode CSS seul : couleurs du panel non recompilées"
   else
@@ -466,6 +715,7 @@ cmd_uninstall() {
   need_root; need_panel
   local v
   for v in "${VIEWS[@]}"; do [[ -f "$v" ]] && remove_block "$v"; done
+  remove_admin_ui
   rm -rf "$PUBLIC_THEME"
   cd "$PANEL_DIR"
   if grep -q "$TW_MARK" tailwind.config.js 2>/dev/null; then
@@ -483,12 +733,14 @@ cmd_uninstall() {
   ok "Thème retiré, panel d'origine restauré. (Config conservée dans $STATE_DIR)"
 }
 
-usage() { sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { awk 'NR > 2 && /^# =+/ { exit } NR > 2 { sub(/^# ?/, ""); print }' "$0"; }
 
 main() {
   mkdir -p "$(dirname "$LOG_FILE")"; touch "$LOG_FILE" 2>/dev/null || LOG_FILE=/dev/null
+  trap on_exit EXIT
   local cmd="${1:-help}"; shift || true
   case "$cmd" in
+    panel-sync) cmd_panel_sync ;;
     install)   cmd_install "$@" ;;
     apply)     apply "$(parse_css_only "$@")" ;;
     config)    cmd_config ;;
