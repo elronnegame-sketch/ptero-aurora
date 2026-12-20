@@ -194,7 +194,7 @@ render_branding() {
   if [[ -n "$LOGO_URL" ]]; then
     cat <<EOF
 /* Page de connexion : le logo remplace la mascotte */
-[class*="LoginFormContainer"] img {
+[class*="LoginFormContainer__Container-"] > form > div img {
     content: url('${LOGO_URL}');
     object-fit: contain;
     max-height: 200px;
@@ -218,8 +218,8 @@ EOF
   fi
   if [[ -n "$name" ]]; then
     cat <<EOF
-/* Nom du panel au-dessus du formulaire de connexion */
-[class*="LoginFormContainer"]::before {
+/* Nom du panel au-dessus du formulaire de connexion (une seule fois : sur le conteneur) */
+[class*="LoginFormContainer__Container-"]::before {
     content: "${name}";
     display: block; text-align: center;
     font-family: var(--au-font); font-size: clamp(2rem, 5vw, 2.8rem); font-weight: 800;
@@ -228,7 +228,7 @@ EOF
     -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 /* Le titre "Login to Continue" devient un sous-titre discret */
-[class*="LoginFormContainer"] h2 {
+[class*="LoginFormContainer__Container-"] > h2 {
     font-size: 1rem !important; font-weight: 500 !important;
     background: none !important; -webkit-text-fill-color: currentColor;
     color: color-mix(in srgb, var(--au-text) 55%, transparent) !important;
