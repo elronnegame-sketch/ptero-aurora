@@ -27,6 +27,33 @@ body {
 
 #app, #app > div { background: transparent !important; }
 
+/* ---- Aurore animée en arrière-plan --------------------------------------- */
+body::before {
+    content: "";
+    position: fixed; inset: -25vmax; z-index: -1; pointer-events: none;
+    background:
+        radial-gradient(38vmax 26vmax at 22% 28%, color-mix(in srgb, var(--au-accent) 34%, transparent), transparent 70%),
+        radial-gradient(32vmax 22vmax at 78% 22%, color-mix(in srgb, var(--au-accent-2) 26%, transparent), transparent 70%),
+        radial-gradient(30vmax 30vmax at 55% 88%, color-mix(in srgb, var(--au-accent) 16%, transparent), transparent 70%);
+    filter: blur(50px);
+    opacity: .6;
+    animation: au-drift 28s ease-in-out infinite alternate;
+}
+/* Grain léger pour casser les aplats */
+body::after {
+    content: "";
+    position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .05;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@keyframes au-drift {
+    0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+    50%  { transform: translate3d(4%, -3%, 0) rotate(8deg) scale(1.06); }
+    100% { transform: translate3d(-4%, 3%, 0) rotate(-6deg) scale(1.02); }
+}
+@media (prefers-reduced-motion: reduce) {
+    body::before, [class*="LoginFormContainer"] img { animation: none !important; }
+}
+
 h1, h2, h3, h4, .font-header { font-family: var(--au-font) !important; letter-spacing: -0.01em; }
 
 ::selection { background: var(--au-accent); color: #fff; }
@@ -150,6 +177,41 @@ button:not(:disabled):active { transform: translateY(1px); }
     color: transparent !important;
     font-weight: 700 !important;
 }
+/* Liseré lumineux en haut de la carte */
+[class*="LoginFormContainer"] form > div { position: relative; overflow: hidden; }
+[class*="LoginFormContainer"] form > div::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--au-accent), var(--au-accent-2), transparent);
+}
+/* Champs de connexion sombres (ils sont blancs par défaut) */
+[class*="LoginFormContainer"] input {
+    background: color-mix(in srgb, var(--au-bg) 75%, #000) !important;
+    color: var(--au-text) !important;
+    border: 1px solid color-mix(in srgb, var(--au-text) 14%, transparent) !important;
+    padding-top: .8rem !important; padding-bottom: .8rem !important;
+}
+[class*="LoginFormContainer"] input::placeholder { color: color-mix(in srgb, var(--au-text) 38%, transparent); }
+[class*="LoginFormContainer"] label {
+    color: color-mix(in srgb, var(--au-text) 72%, transparent) !important;
+    font-weight: 600 !important; letter-spacing: .08em;
+}
+[class*="LoginFormContainer"] a { color: color-mix(in srgb, var(--au-text) 60%, transparent) !important; }
+[class*="LoginFormContainer"] a:hover { color: var(--au-accent) !important; }
+/* Mascotte (ou logo) qui flotte doucement */
+[class*="LoginFormContainer"] img { animation: au-float 6s ease-in-out infinite; }
+@keyframes au-float { 50% { transform: translateY(-8px); } }
+
+/* Autoremplissage du navigateur : garde le fond sombre */
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--au-text) !important;
+    -webkit-box-shadow: 0 0 0 100px color-mix(in srgb, var(--au-bg) 75%, #000) inset !important;
+    caret-color: var(--au-text);
+    transition: background-color 9999s ease-out;
+}
+
+/* Badge reCAPTCHA plus discret (le script d'install le désactive par défaut) */
+.grecaptcha-badge { opacity: .35; transition: opacity .2s ease; }
+.grecaptcha-badge:hover { opacity: 1; }
 
 /* ---- Console ------------------------------------------------------------- */
 [class*="Console"] .xterm, .xterm-viewport, [class*="TerminalDiv"] {
