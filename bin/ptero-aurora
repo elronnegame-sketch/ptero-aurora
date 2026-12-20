@@ -12,6 +12,7 @@
 #  ptero-aurora uninstall                             retire le thème
 # =============================================================================
 set -Eeuo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
 AURORA_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 PANEL_DIR="${PANEL_DIR:-/var/www/pterodactyl}"
