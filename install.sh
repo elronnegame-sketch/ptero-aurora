@@ -13,6 +13,12 @@
 # =============================================================================
 set -Eeuo pipefail
 
+# Certains shells root (su sans "-") n'ont pas /usr/local/bin dans le PATH :
+# Composer, Wings et ptero-aurora y sont installés.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+# Évite les avertissements "perl: Setting locale failed" si la locale n'est pas générée.
+export LC_ALL=C.UTF-8 LANG=C.UTF-8
+
 # ---------------------------------------------------------------- réglages ---
 REPO="${AURORA_REPO:-elronnegame-sketch/ptero-aurora}"
 BRANCH="${AURORA_BRANCH:-main}"
