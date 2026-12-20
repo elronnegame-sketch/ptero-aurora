@@ -18,7 +18,7 @@ L'assistant te pose quelques questions (domaine, email, admin, preset du thème)
 | Cache / files | Redis |
 | PHP | PHP 8.3 + extensions, Composer |
 | Serveur web | Nginx + HTTPS Let's Encrypt (Certbot) |
-| Front | Node.js 20 + Yarn (compilation du thème) |
+| Front | Node.js 22 + Yarn (compilation du thème) |
 | Panel | Pterodactyl (dernière version), cron, worker `pteroq` |
 | Wings | Docker + Wings + **node créé et configuré automatiquement** (location, node, ports, `config.yml`) |
 | Pare-feu | UFW : 22, 80, 443, 8080, 2022 + ports de jeux |
@@ -47,12 +47,16 @@ ptero-aurora config                 # assistant interactif
 ptero-aurora preset                 # liste les presets
 ptero-aurora preset sunset          # applique un preset
 ptero-aurora set ACCENT '#ff4d8d'   # change une option
+ptero-aurora set PANEL_NAME 'MonHébergeur'
+ptero-aurora set LOGO /root/logo.png  # ou une URL https://
 ptero-aurora set BG_IMAGE 'https://exemple.com/fond.jpg'
 ptero-aurora show                   # configuration actuelle
 ```
 
 | Option | Rôle | Exemple |
 |---|---|---|
+| `PANEL_NAME` | nom du panel (connexion, barre du haut, onglet, admin) | `MonHébergeur` |
+| `LOGO` | logo : remplace la mascotte, s'affiche dans la barre du haut, l'admin et l'icône d'onglet | `https://exemple.com/logo.png` ou `/root/logo.png` |
 | `ACCENT` | couleur principale (boutons, liens, focus) | `#8b5cf6` |
 | `ACCENT_2` | 2e couleur des dégradés | `#22d3ee` |
 | `BACKGROUND` | fond de page | `#0b0d17` |
@@ -74,7 +78,9 @@ Ton CSS perso va dans `/etc/ptero-aurora/custom.css`, il est ajouté après le t
 - **Complet** (par défaut) : recompile le front du panel avec une palette générée depuis tes couleurs. Toute l'interface change de couleur. Compter 3 à 6 minutes et ~2 Go de RAM (un swap temporaire est ajouté si besoin).
 - **`--css-only`** : n'applique que la couche CSS (fond, police, arrondis, verre, dégradés, admin). Instantané, mais les couleurs internes restent celles de Pterodactyl.
 
-`RADIUS`, `FONT`, `BG_IMAGE`, `GLASS` et `ADMIN_DARK` passent toujours en mode CSS seul, sans recompilation.
+`PANEL_NAME`, `LOGO`, `RADIUS`, `FONT`, `BG_IMAGE`, `GLASS` et `ADMIN_DARK` passent toujours en mode CSS seul, sans recompilation.
+
+> Le reCAPTCHA par défaut de Pterodactyl (clé partagée, souvent hors quota) est désactivé à l'installation. Pour le réactiver avec tes propres clés : Admin → Settings → Advanced.
 
 ## Après une mise à jour de Pterodactyl
 

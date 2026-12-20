@@ -25,7 +25,7 @@ BRANCH="${AURORA_BRANCH:-main}"
 AURORA_DIR="/opt/ptero-aurora"
 PANEL_DIR="/var/www/pterodactyl"
 PHP_VER="8.3"
-NODE_MAJOR="20"
+NODE_MAJOR="22"   # le panel récent exige Node >= 22
 LOG_FILE="/var/log/ptero-aurora-install.log"
 CRED_FILE="/root/ptero-aurora-credentials.txt"
 
@@ -163,6 +163,12 @@ collect() {
     echo
     echo -e "${C_BOLD}Thème Aurora${C_RESET}"
     echo "  Presets : midnight (violet) · ocean (bleu) · emerald (vert) · crimson (rouge) · sunset (orange) · glacier (nordique)"
+    ask PANEL_NAME "Nom de ton panel (ex: MonHébergeur)" "Pterodactyl"
+    ask LOGO "Logo : URL https:// ou chemin d'une image sur ce serveur (vide = mascotte)" ""
+    if [[ -n "$LOGO" && ! "$LOGO" =~ ^https?:// && ! -f "$LOGO" ]]; then
+      warn "Fichier introuvable : $LOGO — logo ignoré (ajoute-le plus tard : ptero-aurora set LOGO …)"
+      LOGO=""
+    fi
     ask THEME_PRESET "Preset du thème" "midnight"
     ask_yn THEME_BUILD "Recompiler les couleurs du panel (complet, ~5 min) ? n = CSS seul, rapide" o
   fi
@@ -180,6 +186,7 @@ collect() {
   echo "  Mode        : $MODE"
   [[ -n "${FQDN:-}" ]] && echo "  Panel       : ${FQDN} (SSL: ${USE_SSL:-no})"
   [[ -n "${THEME_PRESET:-}" ]] && echo "  Thème       : ${THEME_PRESET} (build: ${THEME_BUILD:-no})"
+  [[ -n "${PANEL_NAME:-}" ]] && echo "  Nom / logo  : ${PANEL_NAME} / ${LOGO:-mascotte}"
   [[ "$MODE" == full ]] && echo "  Node        : ${NODE_NAME} @ ${LOCATION}, ports ${ALLOC_PORTS}"
   echo
   ask_yn GO "Lancer l'installation ?" o
@@ -230,7 +237,7 @@ install_node() {
   step "Node.js ${NODE_MAJOR} + Yarn"
   local current=0
   command -v node >/dev/null && current="$(node -v | sed 's/^v//; s/\..*//')"
-  if (( current < 18 )); then
+  if (( current < NODE_MAJOR )); then
     run bash -c "curl -fsSL https://deb.nodesource.com/setup_${NODE_MAJOR}.x | bash -"
     run apt-get install -y nodejs
   fi
@@ -289,8 +296,26 @@ install_panel() {
         --password="$ADMIN_PASS" --admin=1 --no-interaction
     ok "Compte admin '${ADMIN_USER}' créé"
   else
-    warn "L'utilisateur '${ADMIN_USER}' existe déjà, mot de passe inchangé."
+    # Réinstallation : on applique le mot de passe choisi pour qu'il corresponde au résumé.
+    local hash
+    hash="$(php -r 'echo password_hash($argv[1], PASSWORD_BCRYPT);' "$ADMIN_PASS")"
+    mysql -u root panel -e "UPDATE users SET password='${hash}', root_admin=1 WHERE username='${ADMIN_USER}'" >>"$LOG_FILE" 2>&1
+    ok "Compte admin '${ADMIN_USER}' existant : mot de passe mis à jour"
   fi
+
+  # Enregistre les identifiants tout de suite (au cas où une étape suivante échoue).
+  save_credentials
+
+  # Le reCAPTCHA par défaut utilise une clé partagée souvent hors quota : on le coupe.
+  # (À réactiver avec tes propres clés dans Admin → Settings → Advanced.)
+  if grep -q '^RECAPTCHA_ENABLED=' .env; then
+    sed -i 's/^RECAPTCHA_ENABLED=.*/RECAPTCHA_ENABLED=false/' .env
+  else
+    echo 'RECAPTCHA_ENABLED=false' >>.env
+  fi
+  mysql -u root panel -e "DELETE FROM settings WHERE \`key\`='settings::recaptcha:enabled'; INSERT INTO settings (\`key\`, value) VALUES ('settings::recaptcha:enabled', 'false');" >>"$LOG_FILE" 2>&1 || true
+  run php artisan config:clear
+  run php artisan cache:clear
 
   chown -R www-data:www-data "$PANEL_DIR"
 
@@ -536,7 +561,7 @@ fetch_aurora() {
 install_theme() {
   step "Thème Aurora (${THEME_PRESET})"
   [[ -f "$PANEL_DIR/artisan" ]] || die "Panel introuvable dans ${PANEL_DIR}."
-  local args=(install --preset "$THEME_PRESET")
+  local args=(install --preset "$THEME_PRESET" --name "${PANEL_NAME:-}" --logo "${LOGO:-}")
   [[ "$THEME_BUILD" == yes ]] || args+=(--css-only)
   # Un échec de compilation ne doit pas bloquer la suite (Wings, node…) :
   # on se replie sur le mode CSS seul.
@@ -547,7 +572,7 @@ install_theme() {
 }
 
 # ------------------------------------------------------------------- résumé --
-summary() {
+save_credentials() {
   {
     echo "# Ptero Aurora — identifiants ($(date '+%F %T'))"
     [[ -n "${APP_URL:-}" ]]   && echo "Panel      : ${APP_URL}"
@@ -556,6 +581,10 @@ summary() {
     true
   } >"$CRED_FILE"
   chmod 600 "$CRED_FILE"
+}
+
+summary() {
+  [[ "$MODE" == wings || "$MODE" == theme ]] || save_credentials
 
   echo
   echo -e "${C_VIOLET}${C_BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${C_RESET}"
@@ -574,6 +603,8 @@ summary() {
     echo "    ptero-aurora config            # assistant interactif"
     echo "    ptero-aurora preset ocean      # changer de preset"
     echo "    ptero-aurora set ACCENT '#ff4d8d'"
+    echo "    ptero-aurora set PANEL_NAME 'MonHébergeur'"
+    echo "    ptero-aurora set LOGO https://exemple.com/logo.png"
   fi
   echo -e "${C_VIOLET}${C_BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${C_RESET}"
 }
