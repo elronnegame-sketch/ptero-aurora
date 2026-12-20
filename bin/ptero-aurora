@@ -1,0 +1,349 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  ptero-aurora — gestion du thème Aurora pour Pterodactyl
+#
+#  ptero-aurora install [--preset NOM] [--css-only]   installe et applique
+#  ptero-aurora config                                assistant interactif
+#  ptero-aurora preset [NOM]                          liste / applique un preset
+#  ptero-aurora set CLÉ VALEUR [--css-only]           modifie une option
+#  ptero-aurora show                                  affiche la configuration
+#  ptero-aurora apply [--css-only]                    réapplique (après MAJ du panel)
+#  ptero-aurora update                                met à jour Aurora puis réapplique
+#  ptero-aurora uninstall                             retire le thème
+# =============================================================================
+set -Eeuo pipefail
+
+AURORA_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+PANEL_DIR="${PANEL_DIR:-/var/www/pterodactyl}"
+STATE_DIR="/etc/ptero-aurora"
+CONF="$STATE_DIR/theme.conf"
+CUSTOM_CSS="$STATE_DIR/custom.css"
+BACKUP_DIR="$STATE_DIR/backup"
+PUBLIC_THEME="$PANEL_DIR/public/themes/aurora"
+LOG_FILE="/var/log/ptero-aurora.log"
+VIEWS=(
+  "$PANEL_DIR/resources/views/templates/wrapper.blade.php"
+  "$PANEL_DIR/resources/views/layouts/admin.blade.php"
+)
+MARK_START="<!-- ptero-aurora:start -->"
+MARK_END="<!-- ptero-aurora:end -->"
+TW_MARK="// >>> ptero-aurora"
+KEYS=(ACCENT ACCENT_2 BACKGROUND SURFACE TEXT RADIUS FONT BG_IMAGE GLASS ADMIN_DARK)
+
+C_RESET=$'\e[0m'; C_BOLD=$'\e[1m'; C_DIM=$'\e[2m'
+C_CYAN=$'\e[38;5;81m'; C_GREEN=$'\e[38;5;114m'; C_YELLOW=$'\e[38;5;221m'; C_RED=$'\e[38;5;203m'
+info() { echo -e "${C_CYAN}➜${C_RESET} $*"; }
+ok()   { echo -e "${C_GREEN}✔${C_RESET} $*"; }
+warn() { echo -e "${C_YELLOW}⚠${C_RESET} $*"; }
+die()  { echo -e "${C_RED}✖ $*${C_RESET}" >&2; exit 1; }
+run()  { "$@" >>"$LOG_FILE" 2>&1; }
+
+need_root()  { [[ $EUID -eq 0 ]] || die "À lancer en root."; }
+need_panel() { [[ -f "$PANEL_DIR/artisan" ]] || die "Panel introuvable dans $PANEL_DIR (variable PANEL_DIR pour changer)."; }
+
+# ---------------------------------------------------------------- config --
+load_conf() {
+  [[ -f "$CONF" ]] || die "Pas de configuration. Lance : ptero-aurora install"
+  # shellcheck disable=SC1090
+  . "$CONF"
+  : "${ACCENT:=#8b5cf6}" "${ACCENT_2:=#22d3ee}" "${BACKGROUND:=#0b0d17}" "${SURFACE:=#151a2e}"
+  : "${TEXT:=#e6e9f5}" "${RADIUS:=12}" "${FONT:=Poppins}" "${BG_IMAGE:=}" "${GLASS:=yes}" "${ADMIN_DARK:=yes}"
+  : "${PRESET:=custom}"
+}
+
+save_conf() {
+  mkdir -p "$STATE_DIR"
+  {
+    echo "# Configuration du thème Aurora — modifiable à la main, puis : ptero-aurora apply"
+    echo "PRESET=\"${PRESET}\""
+    echo "ACCENT=\"${ACCENT}\"          # couleur principale (boutons, liens, focus)"
+    echo "ACCENT_2=\"${ACCENT_2}\"        # 2e couleur des dégradés"
+    echo "BACKGROUND=\"${BACKGROUND}\"      # fond de page"
+    echo "SURFACE=\"${SURFACE}\"         # fond des cartes / blocs"
+    echo "TEXT=\"${TEXT}\"            # couleur du texte"
+    echo "RADIUS=\"${RADIUS}\"                # arrondi des coins en px"
+    echo "FONT=\"${FONT}\"             # police Google Fonts (vide = police système)"
+    echo "BG_IMAGE=\"${BG_IMAGE}\"               # URL https:// ou chemin local d'une image de fond"
+    echo "GLASS=\"${GLASS}\"               # effet verre dépoli : yes / no"
+    echo "ADMIN_DARK=\"${ADMIN_DARK}\"          # thème sombre pour /admin : yes / no"
+  } >"$CONF"
+  [[ -f "$CUSTOM_CSS" ]] || echo "/* CSS perso ajouté après le thème Aurora (ptero-aurora apply --css-only pour recharger) */" >"$CUSTOM_CSS"
+}
+
+load_preset() {
+  local f="$AURORA_DIR/theme/presets/$1.conf"
+  [[ -f "$f" ]] || die "Preset inconnu : $1 (voir : ptero-aurora preset)"
+  # shellcheck disable=SC1090
+  . "$f"
+  PRESET="$1"
+}
+
+validate() {
+  local k
+  for k in ACCENT ACCENT_2 BACKGROUND SURFACE TEXT; do
+    [[ "${!k}" =~ ^#[0-9a-fA-F]{6}$ ]] || die "$k doit être une couleur hex du type #a1b2c3 (reçu : ${!k})"
+  done
+  [[ "$RADIUS" =~ ^[0-9]{1,2}$ ]] || die "RADIUS doit être un nombre entre 0 et 99"
+  [[ "$GLASS" =~ ^(yes|no)$ ]] || die "GLASS doit valoir yes ou no"
+  [[ "$ADMIN_DARK" =~ ^(yes|no)$ ]] || die "ADMIN_DARK doit valoir yes ou no"
+  [[ "$FONT" =~ ^[A-Za-z0-9\ ]*$ ]] || die "FONT : lettres, chiffres et espaces seulement"
+}
+
+# ------------------------------------------------------------------- CSS --
+render_css() {
+  mkdir -p "$PUBLIC_THEME"
+  local bg_css="none"
+  if [[ -n "$BG_IMAGE" ]]; then
+    if [[ "$BG_IMAGE" =~ ^https?:// ]]; then
+      bg_css="url('${BG_IMAGE}')"
+    elif [[ -f "$BG_IMAGE" ]]; then
+      local ext="${BG_IMAGE##*.}"
+      cp -f "$BG_IMAGE" "$PUBLIC_THEME/background.${ext}"
+      bg_css="url('/themes/aurora/background.${ext}?v=$(date +%s)')"
+    else
+      warn "BG_IMAGE introuvable : $BG_IMAGE (ignoré)"
+    fi
+  fi
+  local blur="0px" glass_alpha="1"
+  [[ "$GLASS" == yes ]] && { blur="14px"; glass_alpha="0.72"; }
+
+  {
+    if [[ -n "$FONT" ]]; then
+      echo "@import url('https://fonts.googleapis.com/css2?family=${FONT// /+}:wght@400;500;600;700&display=swap');"
+    fi
+    echo "/* Généré par ptero-aurora — ne pas modifier, éditer $CONF ou $CUSTOM_CSS */"
+    echo ":root {"
+    echo "  --au-accent: ${ACCENT};"
+    echo "  --au-accent-2: ${ACCENT_2};"
+    echo "  --au-bg: ${BACKGROUND};"
+    echo "  --au-surface: ${SURFACE};"
+    echo "  --au-text: ${TEXT};"
+    echo "  --au-radius: ${RADIUS}px;"
+    echo "  --au-font: $( [[ -n "$FONT" ]] && echo "'${FONT}', " )system-ui, -apple-system, 'Segoe UI', sans-serif;"
+    echo "  --au-bg-image: ${bg_css};"
+    echo "  --au-blur: ${blur};"
+    echo "  --au-glass-alpha: ${glass_alpha};"
+    echo "}"
+    cat "$AURORA_DIR/theme/aurora.css"
+    [[ "$ADMIN_DARK" == yes ]] && cat "$AURORA_DIR/theme/admin.css"
+    echo
+    echo "/* ---- custom.css ---- */"
+    cat "$CUSTOM_CSS" 2>/dev/null || true
+  } >"$PUBLIC_THEME/theme.css"
+  ok "CSS généré : public/themes/aurora/theme.css"
+}
+
+inject_views() {
+  local v ver block
+  ver="$(date +%s)"
+  block="${MARK_START}\n    <link rel=\"stylesheet\" href=\"/themes/aurora/theme.css?v=${ver}\">\n    ${MARK_END}"
+  for v in "${VIEWS[@]}"; do
+    [[ -f "$v" ]] || { warn "Vue absente : $v"; continue; }
+    [[ -f "$BACKUP_DIR/$(basename "$v").orig" ]] || { mkdir -p "$BACKUP_DIR"; cp -f "$v" "$BACKUP_DIR/$(basename "$v").orig"; }
+    remove_block "$v"
+    awk -v block="$block" '!done && /<\/head>/ { print "    " block; done = 1 } { print }' "$v" >"$v.aurora.tmp"
+    cat "$v.aurora.tmp" >"$v" && rm -f "$v.aurora.tmp"
+  done
+  ok "Feuille de style injectée (client + admin)"
+}
+
+remove_block() {
+  sed -i "/${MARK_START//\//\\/}/,/${MARK_END//\//\\/}/d" "$1"
+}
+
+# -------------------------------------------------- compilation tailwind --
+ensure_swap() {
+  local mem swap
+  mem=$(free -m | awk '/^Mem:/{print $2}')
+  swap=$(free -m | awk '/^Swap:/{print $2}')
+  if (( mem + swap < 3500 )) && [[ ! -f /swapfile-aurora ]]; then
+    info "Peu de RAM (${mem} Mo) : ajout d'un swap temporaire de 2 Go pour la compilation"
+    fallocate -l 2G /swapfile-aurora 2>/dev/null || dd if=/dev/zero of=/swapfile-aurora bs=1M count=2048 status=none
+    chmod 600 /swapfile-aurora && mkswap /swapfile-aurora >/dev/null && swapon /swapfile-aurora
+    SWAP_ADDED=1
+  fi
+}
+drop_swap() {
+  if [[ "${SWAP_ADDED:-0}" == 1 ]]; then swapoff /swapfile-aurora && rm -f /swapfile-aurora; fi
+}
+
+build_assets() {
+  command -v node >/dev/null || die "Node.js absent. Installe Node 18+ ou utilise --css-only."
+  command -v yarn >/dev/null || run npm install -g yarn
+  cd "$PANEL_DIR"
+  [[ -f package.json && -d resources/scripts ]] || die "Sources front du panel absentes."
+
+  # Sauvegardes d'origine (refaites si le panel a été mis à jour entre-temps)
+  if ! grep -q "$TW_MARK" tailwind.config.js; then
+    mkdir -p "$BACKUP_DIR"
+    cp -f tailwind.config.js "$BACKUP_DIR/tailwind.config.js.orig"
+    rm -rf "$BACKUP_DIR/assets.orig"; cp -a public/assets "$BACKUP_DIR/assets.orig"
+    cat >>tailwind.config.js <<EOF
+
+${TW_MARK}
+try {
+    const aurora = require('./tailwind.aurora.js');
+    module.exports.theme = module.exports.theme || {};
+    module.exports.theme.extend = module.exports.theme.extend || {};
+    module.exports.theme.extend.colors = Object.assign(module.exports.theme.extend.colors || {}, aurora.colors);
+} catch (e) { console.warn('[ptero-aurora] palette ignorée :', e.message); }
+// <<< ptero-aurora
+EOF
+  fi
+
+  cp -f "$AURORA_DIR/theme/tailwind.aurora.js" tailwind.aurora.js
+  cat >tailwind.aurora.json <<EOF
+{ "accent": "${ACCENT}", "accent2": "${ACCENT_2}", "background": "${BACKGROUND}", "surface": "${SURFACE}", "text": "${TEXT}" }
+EOF
+
+  ensure_swap
+  trap drop_swap EXIT
+  info "Installation des dépendances front (yarn)… quelques minutes"
+  run yarn install --frozen-lockfile --network-timeout 600000 || run yarn install --network-timeout 600000
+  info "Compilation du panel avec la palette Aurora…"
+  local node_major; node_major="$(node -v | sed 's/^v//; s/\..*//')"
+  local opts="--max-old-space-size=3072"
+  (( node_major >= 17 )) && opts+=" --openssl-legacy-provider"
+  NODE_OPTIONS="$opts" run yarn build:production || die "Compilation échouée — voir $LOG_FILE"
+  drop_swap; trap - EXIT
+  ok "Panel recompilé avec les couleurs du thème"
+}
+
+finish() {
+  cd "$PANEL_DIR"
+  chown -R www-data:www-data "$PANEL_DIR"
+  run php artisan view:clear || true
+  run php artisan config:clear || true
+}
+
+# ------------------------------------------------------------- commandes --
+apply() {
+  need_root; need_panel; load_conf; validate
+  local css_only="${1:-no}"
+  render_css
+  inject_views
+  if [[ "$css_only" == yes ]]; then
+    info "Mode CSS seul : couleurs du panel non recompilées"
+  else
+    build_assets
+  fi
+  finish
+  ok "Thème Aurora appliqué (preset : ${PRESET}). Vide le cache du navigateur (Ctrl+F5)."
+}
+
+parse_css_only() { local a; for a in "$@"; do [[ "$a" == --css-only ]] && { echo yes; return; }; done; echo no; }
+
+cmd_install() {
+  need_root; need_panel
+  local preset="midnight" css_only
+  css_only="$(parse_css_only "$@")"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in --preset) preset="${2:?nom de preset manquant}"; shift 2 ;; *) shift ;; esac
+  done
+  load_preset "$preset"
+  : "${RADIUS:=12}" "${FONT:=Poppins}" "${BG_IMAGE:=}" "${GLASS:=yes}" "${ADMIN_DARK:=yes}"
+  save_conf
+  apply "$css_only"
+}
+
+cmd_preset() {
+  if [[ $# -eq 0 ]]; then
+    echo -e "${C_BOLD}Presets disponibles :${C_RESET}"
+    local f n
+    for f in "$AURORA_DIR"/theme/presets/*.conf; do
+      n="$(basename "$f" .conf)"
+      ( . "$f"; printf "  %-10s accent %s  fond %s  %s\n" "$n" "$ACCENT" "$BACKGROUND" "${DESCRIPTION:-}" )
+    done
+    echo; echo "Appliquer : ptero-aurora preset <nom> [--css-only]"
+    return
+  fi
+  load_conf
+  load_preset "$1"
+  save_conf
+  apply "$(parse_css_only "$@")"
+}
+
+cmd_set() {
+  [[ $# -ge 2 ]] || die "Usage : ptero-aurora set CLÉ VALEUR   (clés : ${KEYS[*]})"
+  local key="${1^^}" val="$2"
+  [[ " ${KEYS[*]} " == *" $key "* ]] || die "Clé inconnue : $key (clés : ${KEYS[*]})"
+  load_conf
+  printf -v "$key" '%s' "$val"
+  PRESET="custom"
+  validate; save_conf
+  # Seules les couleurs nécessitent une recompilation.
+  local css_only; css_only="$(parse_css_only "$@")"
+  [[ "$key" =~ ^(RADIUS|FONT|BG_IMAGE|GLASS|ADMIN_DARK)$ ]] && css_only=yes
+  apply "$css_only"
+}
+
+cmd_config() {
+  need_root; load_conf
+  echo -e "${C_BOLD}Assistant de personnalisation Aurora${C_RESET} ${C_DIM}(Entrée = garder la valeur)${C_RESET}"
+  local ans k
+  read -rp "Partir d'un preset ? (midnight/ocean/emerald/crimson/sunset/glacier, vide = non) : " ans </dev/tty || true
+  [[ -n "$ans" ]] && load_preset "$ans"
+  for k in "${KEYS[@]}"; do
+    read -rp "  ${k} [${!k}] : " ans </dev/tty || true
+    [[ -n "$ans" ]] && { printf -v "$k" '%s' "$ans"; PRESET="custom"; }
+  done
+  validate; save_conf
+  read -rp "Recompiler les couleurs du panel (~5 min) ? [O/n] : " ans </dev/tty || true
+  if [[ "${ans,,}" == n* ]]; then apply yes; else apply no; fi
+}
+
+cmd_show() {
+  load_conf
+  echo -e "${C_BOLD}Configuration Aurora${C_RESET} ($CONF)"
+  local k; for k in PRESET "${KEYS[@]}"; do printf "  %-11s %s\n" "$k" "${!k}"; done
+  echo "  CSS perso   $CUSTOM_CSS"
+}
+
+cmd_update() {
+  need_root
+  [[ -d "$AURORA_DIR/.git" ]] || die "$AURORA_DIR n'est pas un dépôt git."
+  run git -C "$AURORA_DIR" pull --ff-only
+  ok "Aurora mis à jour ($(git -C "$AURORA_DIR" rev-parse --short HEAD))"
+  apply "$(parse_css_only "$@")"
+}
+
+cmd_uninstall() {
+  need_root; need_panel
+  local v
+  for v in "${VIEWS[@]}"; do [[ -f "$v" ]] && remove_block "$v"; done
+  rm -rf "$PUBLIC_THEME"
+  cd "$PANEL_DIR"
+  if grep -q "$TW_MARK" tailwind.config.js 2>/dev/null; then
+    if [[ -f "$BACKUP_DIR/tailwind.config.js.orig" ]]; then
+      cp -f "$BACKUP_DIR/tailwind.config.js.orig" tailwind.config.js
+    else
+      sed -i "/^\/\/ >>> ptero-aurora/,/^\/\/ <<< ptero-aurora/d" tailwind.config.js
+    fi
+    if [[ -d "$BACKUP_DIR/assets.orig" ]]; then
+      rm -rf public/assets && cp -a "$BACKUP_DIR/assets.orig" public/assets
+    fi
+  fi
+  rm -f tailwind.aurora.js tailwind.aurora.json
+  finish
+  ok "Thème retiré, panel d'origine restauré. (Config conservée dans $STATE_DIR)"
+}
+
+usage() { sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; }
+
+main() {
+  mkdir -p "$(dirname "$LOG_FILE")"; touch "$LOG_FILE" 2>/dev/null || LOG_FILE=/dev/null
+  local cmd="${1:-help}"; shift || true
+  case "$cmd" in
+    install)   cmd_install "$@" ;;
+    apply)     apply "$(parse_css_only "$@")" ;;
+    config)    cmd_config ;;
+    preset)    cmd_preset "$@" ;;
+    set)       cmd_set "$@" ;;
+    show)      cmd_show ;;
+    update)    cmd_update "$@" ;;
+    uninstall) cmd_uninstall ;;
+    *)         usage ;;
+  esac
+}
+
+main "$@"
