@@ -34,7 +34,15 @@ warn()  { echo -e "${C_YELLOW}⚠${C_RESET} $*"; }
 die()   { echo -e "${C_RED}✖ $*${C_RESET}" >&2; echo -e "${C_DIM}Journal complet : ${LOG_FILE}${C_RESET}" >&2; exit 1; }
 step()  { echo; echo -e "${C_VIOLET}${C_BOLD}━━ $* ${C_RESET}"; }
 
-trap 'die "Erreur à la ligne $LINENO (commande : $BASH_COMMAND)"' ERR
+# Dans un sous-shell $(…) on sort sans message : l'erreur remonte au shell principal
+# qui l'affiche une seule fois.
+on_err() {
+  local code=$? line="$1" cmd="$2"
+  (( BASH_SUBSHELL > 0 )) && exit "$code"
+  die "Erreur à la ligne ${line} (commande : ${cmd})"
+}
+trap 'on_err $LINENO "$BASH_COMMAND"' ERR
+export COMPOSER_ALLOW_SUPERUSER=1
 
 # Exécute une commande en envoyant sa sortie dans le journal.
 run() { "$@" >>"$LOG_FILE" 2>&1; }
@@ -66,7 +74,12 @@ ask_yn() {         # ask_yn VAR "Question" o|n
   case "${__ans,,}" in o|oui|y|yes) printf -v "$__var" 'yes' ;; *) printf -v "$__var" 'no' ;; esac
 }
 
-gen_pass() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-24}"; }
+# Lit un nombre fini d'octets (pas de "broken pipe" avec pipefail).
+gen_pass() {
+  local n="${1:-24}" s=""
+  while (( ${#s} < n )); do s+="$(head -c 256 /dev/urandom | tr -dc 'A-Za-z0-9')"; done
+  printf '%s' "${s:0:n}"
+}
 is_ip()    { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
 
 banner() {
@@ -143,7 +156,7 @@ collect() {
   if [[ "$MODE" == full || "$MODE" == panel || "$MODE" == theme ]]; then
     echo
     echo -e "${C_BOLD}Thème Aurora${C_RESET}"
-    echo "  Presets : midnight (violet) · ocean (bleu) · emerald (vert) · crimson (rouge) · sunset (orange) · glacier (clair-froid)"
+    echo "  Presets : midnight (violet) · ocean (bleu) · emerald (vert) · crimson (rouge) · sunset (orange) · glacier (nordique)"
     ask THEME_PRESET "Preset du thème" "midnight"
     ask_yn THEME_BUILD "Recompiler les couleurs du panel (complet, ~5 min) ? n = CSS seul, rapide" o
   fi
@@ -197,10 +210,14 @@ install_php_stack() {
   run systemctl enable --now mariadb redis-server nginx "php${PHP_VER}-fpm"
   ok "PHP $(php -r 'echo PHP_VERSION;'), MariaDB, Redis et Nginx prêts"
 
-  if ! command -v composer >/dev/null; then
-    run bash -c "curl -fsSL https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer"
+  if [[ ! -x /usr/local/bin/composer ]]; then
+    run curl -fsSLo /tmp/composer-setup.php https://getcomposer.org/installer
+    run php /tmp/composer-setup.php --install-dir=/usr/local/bin --filename=composer
+    rm -f /tmp/composer-setup.php
   fi
-  ok "Composer $(COMPOSER_ALLOW_SUPERUSER=1 composer --version 2>/dev/null | awk '{print $3}')"
+  [[ -x /usr/local/bin/composer ]] || die "Installation de Composer échouée."
+  local cver; cver="$(/usr/local/bin/composer --version 2>/dev/null || true)"
+  ok "Composer ${cver#Composer version }"
 }
 
 install_node() {
@@ -257,7 +274,9 @@ install_panel() {
   info "Migrations de la base (peut prendre une minute)…"
   run php artisan migrate --seed --force
 
-  if ! mysql -N -u root panel -e "SELECT 1 FROM users WHERE username='${ADMIN_USER}'" | grep -q 1; then
+  local existing
+  existing="$(mysql -N -u root panel -e "SELECT id FROM users WHERE username='${ADMIN_USER}' LIMIT 1")"
+  if [[ -z "$existing" ]]; then
     run php artisan p:user:make \
         --email="$EMAIL" --username="$ADMIN_USER" \
         --name-first="$ADMIN_FIRST" --name-last="$ADMIN_LAST" \
@@ -270,8 +289,11 @@ install_panel() {
   chown -R www-data:www-data "$PANEL_DIR"
 
   # Tâche planifiée Laravel
-  ( crontab -l 2>/dev/null | grep -v 'pterodactyl/artisan schedule:run'
-    echo "* * * * * php ${PANEL_DIR}/artisan schedule:run >> /dev/null 2>&1" ) | crontab -
+  local cron_tmp; cron_tmp="$(mktemp)"
+  crontab -l 2>/dev/null >"$cron_tmp" || true
+  sed -i '/pterodactyl\/artisan schedule:run/d' "$cron_tmp"
+  echo "* * * * * php ${PANEL_DIR}/artisan schedule:run >> /dev/null 2>&1" >>"$cron_tmp"
+  crontab "$cron_tmp" && rm -f "$cron_tmp"
 
   # Worker de file d'attente
   cat >/etc/systemd/system/pteroq.service <<EOF
@@ -422,7 +444,7 @@ WantedBy=multi-user.target
 EOF
   run systemctl daemon-reload
   run systemctl enable wings
-  ok "Docker $(docker --version | awk '{print $3}' | tr -d ,) et Wings installés"
+  ok "Docker et Wings installés"
 }
 
 # Crée location + node + allocations dans le panel, puis écrit config.yml.
