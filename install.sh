@@ -538,7 +538,12 @@ install_theme() {
   [[ -f "$PANEL_DIR/artisan" ]] || die "Panel introuvable dans ${PANEL_DIR}."
   local args=(install --preset "$THEME_PRESET")
   [[ "$THEME_BUILD" == yes ]] || args+=(--css-only)
-  ptero-aurora "${args[@]}" || die "L'application du thème a échoué."
+  # Un échec de compilation ne doit pas bloquer la suite (Wings, node…) :
+  # on se replie sur le mode CSS seul.
+  if ! ptero-aurora "${args[@]}"; then
+    warn "Compilation du thème échouée (détails : /var/log/ptero-aurora.log). Repli sur le mode CSS seul."
+    ptero-aurora apply --css-only || warn "Thème non appliqué — l'installation continue."
+  fi
 }
 
 # ------------------------------------------------------------------- résumé --
